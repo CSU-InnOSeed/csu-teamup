@@ -1,0 +1,427 @@
+package bootstrap_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"log/slog"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"csu-teamup/internal/bootstrap"
+	accountstore "csu-teamup/internal/modules/account/infrastructure"
+	assetdomain "csu-teamup/internal/modules/asset/domain"
+	assetstore "csu-teamup/internal/modules/asset/infrastructure"
+	recruitmentdomain "csu-teamup/internal/modules/recruitment/domain"
+	"csu-teamup/internal/platform"
+	"csu-teamup/internal/platform/postgres"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/bwmarrin/snowflake"
+	"github.com/gin-gonic/gin"
+)
+
+func TestStudentAndAdminJourney(t *testing.T) {
+	dsn, redisURL := os.Getenv("TEAMUP_TEST_DSN"), os.Getenv("TEAMUP_TEST_REDIS")
+	if dsn == "" || redisURL == "" {
+		t.Skip("set TEAMUP_TEST_DSN and TEAMUP_TEST_REDIS to dedicated disposable services")
+	}
+
+	// Simulate the external HTTP dependencies, with real PostgreSQL and Redis.
+	var mu sync.Mutex
+	proofs := make(map[string]string)
+	files := make(map[string][]byte)
+	failDelete := false
+	providers := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.URL.Path == "/send" {
+			var message map[string]string
+			if r.Header.Get("Authorization") != "Bearer integration-only" || json.NewDecoder(r.Body).Decode(&message) != nil {
+				w.WriteHeader(400)
+				return
+			}
+			proofs[message["challenge_id"]] = message["code"]
+			if strings.HasSuffix(message["phone"], "0099") {
+				w.WriteHeader(503)
+				return
+			}
+			w.WriteHeader(202)
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/private/teamup/assets/") || !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 ") {
+			w.WriteHeader(403)
+			return
+		}
+		switch r.Method {
+		case "PUT":
+			files[r.URL.Path], _ = io.ReadAll(r.Body)
+			w.WriteHeader(200)
+		case "GET":
+			if data, ok := files[r.URL.Path]; ok {
+				_, _ = w.Write(data)
+			} else {
+				w.WriteHeader(404)
+			}
+		case "DELETE":
+			if failDelete {
+				w.WriteHeader(503)
+				return
+			}
+			delete(files, r.URL.Path)
+			w.WriteHeader(204)
+		default:
+			w.WriteHeader(405)
+		}
+	}))
+	defer providers.Close()
+
+	ctx := t.Context()
+	db, err := postgres.OpenPostgres(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for range 2 {
+		if err := bootstrap.Migrate(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache, err := platform.OpenRedis(redisURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cache.Client.Close()
+	if err := cache.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	node, err := snowflake.NewNode(13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := url.Parse(providers.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modules := bootstrap.Assemble(bootstrap.Dependencies{DB: db, Redis: cache, Node: node, Secret: bytes.Repeat([]byte{1}, 32), DataKey: bytes.Repeat([]byte{2}, 32),
+		SMS: accountstore.SMS{URL: providers.URL + "/send", Token: "integration-only", Client: providers.Client()},
+		Objects: assetstore.S3{Endpoint: endpoint, Bucket: "private", Region: "us-east-1", PathStyle: true,
+			Credentials: aws.Credentials{AccessKeyID: "test", SecretAccessKey: "test"}, Client: providers.Client()}})
+	gin.SetMode(gin.TestMode)
+	api := &bootstrap.Server{Modules: modules, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Ready: func(ctx context.Context) error { return cache.Ping(ctx) }}
+	router, err := api.Router()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hit := func(method, path, token, key string, payload any) *httptest.ResponseRecorder {
+		var rd io.Reader
+		if payload != nil {
+			data, err := json.Marshal(payload)
+			if err != nil {
+				panic(err)
+			}
+			rd = bytes.NewReader(data)
+		}
+		r := httptest.NewRequest(method, path, rd)
+		r.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+	check := func(w *httptest.ResponseRecorder, status int) {
+		t.Helper()
+		if w.Code != status {
+			t.Fatalf("got %d want %d (%s)", w.Code, status, w.Body.String())
+		}
+	}
+	object := func(w *httptest.ResponseRecorder, status int) map[string]any {
+		t.Helper()
+		check(w, status)
+		var v map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	admin := "/admin/api/v1"
+	student := "/api/v1"
+	check(hit("GET", "/readyz", "", "", nil), 200)
+	check(hit("GET", student+"/categories", "", "", nil), 200)
+	check(hit("GET", student+"/categories", "", "", nil), 200)
+	root, err := modules.Account.BootstrapAdmin(ctx, "integration-admin", "integration-initial-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := object(hit("POST", admin+"/auth/login", "", "", map[string]any{"username": root.Username, "password": "integration-initial-secret"}), 200)["access_token"].(string)
+	check(hit("GET", admin+"/overview", initial, "", nil), 403)
+	check(hit("POST", admin+"/auth/password", initial, "", map[string]any{"current_password": "integration-initial-secret", "new_password": "integration-changed-secret"}), 204)
+	check(hit("GET", admin+"/overview", initial, "", nil), 401)
+	ops := object(hit("POST", admin+"/auth/login", "", "", map[string]any{"username": root.Username, "password": "integration-changed-secret"}), 200)["access_token"].(string)
+	for _, role := range []string{"VERIFIER", "MODERATOR", "USER_ADMIN"} {
+		check(hit("PUT", fmt.Sprintf("%s/admins/%d/roles/%s", admin, root.ID, role), ops, "", nil), 204)
+	}
+	city := object(hit("POST", admin+"/cities", ops, "", map[string]any{"name": "测试市", "enabled": true}), 201)["id"]
+	school := object(hit("POST", admin+"/schools", ops, "", map[string]any{"name": "测试学校", "enabled": true}), 201)["id"]
+	campus := object(hit("POST", admin+"/campuses", ops, "", map[string]any{"name": "测试校区", "school_id": school, "city_id": city, "enabled": true}), 201)["id"]
+
+	check(hit("POST", student+"/auth/sms-challenges", "", "", map[string]any{"phone": "13800000099", "purpose": "login"}), 503)
+	mu.Lock()
+	var failedID, failedCode string
+	for id, code := range proofs {
+		failedID, failedCode = id, code
+	}
+	mu.Unlock()
+	check(hit("POST", student+"/auth/sms-login", "", "", map[string]any{
+		"phone": "13800000099", "challenge_id": failedID, "code": failedCode, "agreement_version": "test",
+	}), 422)
+
+	login := func(number int) map[string]any {
+		phone := fmt.Sprintf("1380000%04d", number)
+		sent := object(hit("POST", student+"/auth/sms-challenges", "", "", map[string]any{"phone": phone, "purpose": "login"}), 201)
+		if _, ok := sent["code"]; ok {
+			t.Fatal("verification code included in response")
+		}
+		id := sent["challenge_id"].(string)
+		mu.Lock()
+		code := proofs[id]
+		mu.Unlock()
+		input := map[string]any{"phone": phone, "challenge_id": id, "code": code, "agreement_version": "test"}
+		v := object(hit("POST", student+"/auth/sms-login", "", "", input), 200)
+		check(hit("POST", student+"/auth/sms-login", "", "", input), 422)
+		return v
+	}
+	upload := func(token, purpose string) string {
+		var data bytes.Buffer
+		m := multipart.NewWriter(&data)
+		part, err := m.CreateFormFile("file", "sample.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(part, image.NewRGBA(image.Rect(0, 0, 640, 120))); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Close(); err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", student+"/assets?purpose="+purpose, &data)
+		r.Header.Set("Content-Type", m.FormDataContentType())
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return object(w, 201)["id"].(string)
+	}
+	approve := func(token, studentNo string, allowed bool) {
+		image := upload(token, "VERIFICATION")
+		verification := object(hit("POST", student+"/verification-requests", token, "", map[string]any{
+			"school_id": school, "campus_id": campus, "name": "测试同学", "student_no": studentNo, "consent_version": "test", "asset_ids": []string{image},
+		}), 201)
+		if !allowed {
+			check(hit("POST", admin+"/verification-requests/"+verification["id"].(string)+"/approve", ops, "", map[string]any{"version": 1}), 409)
+			return
+		}
+		id := verification["id"].(string)
+		check(hit("GET", student+"/assets/"+image+"/content", "", "", nil), 404)
+		w := hit("GET", admin+"/verification-requests/"+id+"/assets/"+image, ops, "", nil)
+		check(w, 200)
+		if w.Header().Get("Content-Type") != "image/jpeg" {
+			t.Fatal("expected watermarked JPEG")
+		}
+		check(hit("POST", admin+"/verification-requests/"+id+"/approve", ops, "", map[string]any{"version": 1}), 204)
+	}
+
+	owner := login(1)["access_token"].(string)
+	firstAuth := login(2)
+	first := firstAuth["access_token"].(string)
+	second := login(3)["access_token"].(string)
+	unverified := login(4)["access_token"].(string)
+	check(hit("GET", admin+"/overview", owner, "", nil), 401)
+	draft := object(hit("POST", student+"/me/drafts", unverified, "", map[string]any{"payload": map[string]any{"title": "先保存草稿"}}), 201)
+	draftPath := student + "/me/drafts/" + draft["id"].(string)
+	check(hit("PATCH", draftPath, owner, "", map[string]any{"version": 1, "payload": map[string]any{"title": "另一账号"}}), 404)
+	check(hit("PATCH", draftPath, unverified, "", map[string]any{"version": 1, "payload": map[string]any{"title": "修改草稿"}}), 200)
+	check(hit("PATCH", draftPath, unverified, "", map[string]any{"version": 1, "payload": map[string]any{"title": "已过时修改"}}), 409)
+	approve(owner, "000002", true)
+	approve(first, "000003", true)
+	approve(second, "000004", true)
+	approve(unverified, "000002", false)
+	qr := upload(owner, "CONTACT")
+	publish := map[string]any{
+		"category": "SPORT", "title": "周末球场约球", "description": "周末到学校运动场一起踢足球。",
+		"time_type": "FLEXIBLE", "time_note": "周末等大家到齐后协调开场时间",
+		"location_type": "OFFLINE", "location": "学校运动场", "capacity": 2,
+		"visibility": "SCHOOL", "join_mode": "DIRECT", "fee_type": "FREE",
+		"contacts": []any{map[string]any{"type": "WECHAT_QR", "asset_id": qr}},
+	}
+	direct := object(hit("POST", student+"/recruitments", owner, "publish-direct", publish), 201)
+	again := object(hit("POST", student+"/recruitments", owner, "publish-direct", publish), 201)
+	publish["title"] = "同键不同内容"
+	check(hit("POST", student+"/recruitments", owner, "publish-direct", publish), 409)
+	publish["title"] = "周末球场约球"
+	if direct["id"] != again["id"] {
+		t.Fatal("duplicate publication")
+	}
+	id := direct["id"].(string)
+	recruitment := student + "/recruitments/" + id
+	check(hit("GET", recruitment, "", "", nil), 404)
+	check(hit("GET", recruitment, unverified, "", nil), 404)
+	check(hit("GET", recruitment, first, "", nil), 200)
+	check(hit("GET", student+"/assets/"+qr+"/content", first, "", nil), 404)
+	feed := object(hit("GET", student+"/recruitments?scope=all&school_id="+school.(string), "", "", nil), 200)
+	if len(feed["items"].([]any)) != 0 {
+		t.Fatal("scope filter conferred access")
+	}
+
+	var wg sync.WaitGroup
+	codes := make([]int, 20)
+	for i := range codes {
+		wg.Go(func() {
+			token := first
+			if i%2 != 0 {
+				token = second
+			}
+			key := fmt.Sprintf("race-%d", i%2)
+			w := hit("POST", recruitment+"/join", token, key, map[string]any{"version": 1})
+			codes[i] = w.Code
+			if w.Code != 201 && w.Code != 409 {
+				t.Errorf("unexpected concurrent join response %d (%s)", w.Code, w.Body.String())
+			}
+		})
+	}
+	wg.Wait()
+	winner := first
+	if codes[0] == 409 {
+		winner = second
+	}
+	if !slices.Contains(codes, 201) || !slices.Contains(codes, 409) {
+		t.Fatalf("expected one account to win the race and the other to lose: %v", codes)
+	}
+	var memberCount int64
+	if err := db.Model(&recruitmentdomain.Membership{}).Where("recruitment_id=? AND left_at IS NULL", id).Count(&memberCount).Error; err != nil || memberCount != 2 {
+		t.Fatalf("unexpected member count %d: %v", memberCount, err)
+	}
+	check(hit("GET", student+"/assets/"+qr+"/content", winner, "", nil), 200)
+	check(hit("POST", recruitment+"/leave", winner, "leave", nil), 204)
+	check(hit("GET", student+"/assets/"+qr+"/content", winner, "", nil), 404)
+
+	publish["join_mode"] = "APPLICATION"
+	publish["visibility"] = "PUBLIC"
+	publish["contacts"] = []any{map[string]any{"type": "QQ_GROUP", "value": "123456"}}
+	recruitment = student + "/recruitments/" + object(hit("POST", student+"/recruitments", owner, "publish-application", publish), 201)["id"].(string)
+	check(hit("GET", recruitment, "", "", nil), 200)
+	application := object(hit("POST", recruitment+"/applications", first, "application", map[string]any{"version": 1, "message": "我周末有空"}), 201)
+	applyPath := student + "/applications/" + application["id"].(string)
+	pending := hit("GET", student+"/notifications?filter=pending", owner, "", nil)
+	check(pending, 200)
+	var pendingItems []map[string]any
+	if err := json.Unmarshal(pending.Body.Bytes(), &pendingItems); err != nil || len(pendingItems) != 1 || pendingItems[0]["action_pending"] != true {
+		t.Fatalf("expected pending approval, got %s", pending.Body.String())
+	}
+	check(hit("POST", student+"/notifications/"+pendingItems[0]["id"].(string)+"/read", owner, "", nil), 204)
+	pending = hit("GET", student+"/notifications?filter=pending", owner, "", nil)
+	check(pending, 200)
+	if !strings.Contains(pending.Body.String(), pendingItems[0]["id"].(string)) {
+		t.Fatal("reading a notification resolved its action")
+	}
+	accepted := object(hit("POST", applyPath+"/accept", owner, "accept", nil), 200)
+	if accepted["status"] != "ACCEPTED" {
+		t.Fatalf("expected accepted application, got %v", accepted)
+	}
+	check(hit("GET", recruitment+"/contacts", first, "", nil), 200)
+	check(hit("GET", recruitment+"/contacts", second, "", nil), 404)
+	firstID := object(hit("GET", student+"/me", first, "", nil), 200)["account"].(map[string]any)["id"]
+	transfer := object(hit("POST", recruitment+"/transfers", owner, "start-transfer", map[string]any{"version": 1, "user_id": firstID}), 201)
+	result := object(hit("POST", student+"/transfers/"+transfer["id"].(string)+"/accept", first, "finish-transfer", map[string]any{
+		"version": 1, "contacts": []any{map[string]any{"type": "WECHAT", "value": "new-contact"}},
+	}), 200)
+	if result["status"] != "ACCEPTED" {
+		t.Fatalf("unexpected transfer %v", result)
+	}
+	w := hit("GET", recruitment+"/contacts", owner, "", nil)
+	check(w, 200)
+	if !strings.Contains(w.Body.String(), "new-contact") || strings.Contains(w.Body.String(), "123456") {
+		t.Fatal("contact replacement did not take effect")
+	}
+	check(hit("GET", student+"/me/recruitments?relation=joined", owner, "", nil), 200)
+	check(hit("GET", recruitment+"/members", first, "", nil), 200)
+
+	refresh := map[string]any{"refresh_token": firstAuth["refresh_token"]}
+	rotated := object(hit("POST", student+"/auth/refresh", "", "", refresh), 200)
+	check(hit("POST", student+"/auth/refresh", "", "", refresh), 401)
+	check(hit("GET", admin+"/users", ops, "", nil), 200)
+	check(hit("GET", admin+"/stats", ops, "", nil), 200)
+	check(hit("POST", admin+"/users/"+firstID.(string)+"/disable", ops, "", map[string]any{"reason": "integration test"}), 204)
+	check(hit("GET", recruitment, "", "", nil), 404)
+	check(hit("GET", student+"/me", rotated["access_token"].(string), "", nil), 401)
+	check(hit("GET", student+"/notifications", owner, "", nil), 200)
+	if err := modules.Maintain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	expiring := upload(owner, "VERIFICATION")
+	if err := db.Model(&assetdomain.Asset{}).Where("id=?", expiring).Update("delete_after", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	failDelete = true
+	mu.Unlock()
+	if err := modules.Maintain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check(hit("GET", student+"/assets/"+expiring+"/content", owner, "", nil), 404)
+	jobs := hit("GET", admin+"/jobs/assets", ops, "", nil)
+	check(jobs, 200)
+	if !strings.Contains(jobs.Body.String(), expiring) {
+		t.Fatal("expected asset cleanup failure to be visible")
+	}
+	mu.Lock()
+	failDelete = false
+	mu.Unlock()
+	check(hit("POST", admin+"/jobs/assets/"+expiring+"/retry", ops, "", nil), 204)
+	if err := modules.Maintain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	_, stillExists := files["/private/teamup/assets/"+expiring]
+	mu.Unlock()
+	if stillExists {
+		t.Fatal("cleanup left the object in storage")
+	}
+
+	policy := object(hit("GET", admin+"/policy", ops, "", nil), 200)
+	policy["review_hours"] = "工作日集中审核"
+	check(hit("PUT", admin+"/policy", ops, "", policy), 200)
+	check(hit("PUT", admin+"/policy", ops, "", policy), 409)
+	help := object(hit("GET", student+"/help", "", "", nil), 200)
+	if help["review_hours"] != "工作日集中审核" {
+		t.Fatal("published policy did not change")
+	}
+	firstRecruitment := student + "/recruitments/" + id
+	check(hit("POST", firstRecruitment+"/cancel", owner, "", map[string]any{"reason": "活动调整"}), 200)
+	summary := object(hit("GET", firstRecruitment, owner, "", nil), 200)
+	if summary["status"] != "CANCELLED" || summary["description"] != "" || summary["location"] != "" {
+		t.Fatal("cancelled activity exposed its previous details")
+	}
+	check(hit("GET", student+"/assets/"+qr+"/content", owner, "", nil), 404)
+
+}

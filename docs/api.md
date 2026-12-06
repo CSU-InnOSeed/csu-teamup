@@ -1,0 +1,106 @@
+# 后端接口
+
+学生端使用 `/api/v1`，管理端使用 `/admin/api/v1`。正文为 UTF-8 JSON，文件上传使用 multipart。两端使用各自的 `Authorization: Bearer <access_token>`，刷新时提交 refresh token。雪花 ID 一律使用十进制 JSON 字符串，状态、版本和数量使用对应 JSON 类型，时间使用带时区的 RFC3339。成功返回 JSON 或 204，失败返回 `{"code":"...","request_id":"..."}`。429 响应的 `Retry-After` 是秒数。普通列表用 `limit` 和 `offset`，默认 20 条、最多 50 条，发现用 `limit` 和 `cursor`。
+
+## 学生端
+
+| 方法与相对路径 | 请求与用途 |
+| --- | --- |
+| POST `/auth/sms-challenges` | `phone, purpose`。支持 `login`、`change_old`、`change_new`、`deletion`、`appeal`。换绑和注销发码需要登录 |
+| POST `/auth/sms-login` | `phone, challenge_id, code, agreement_version, return_to?`，返回 `access_token, refresh_token, expires_in, return_to?` |
+| POST `/auth/refresh` | `refresh_token`，返回新令牌对，旧 refresh token 随即失效 |
+| POST `/auth/logout` | 撤销当前令牌家族 |
+| GET `/help` | 公开的审核时段和申诉说明 |
+| GET `/me` / PATCH `/me` | 本人资料、认证及待办；可修改 `nickname, avatar_id, bio, interests, skills`。头像 ID 用 `"0"` 清除 |
+| POST `/me/phone-change` | `old, new` 各为 `{phone, challenge_id, code}`，成功后重新登录 |
+| POST `/me/deletion-request` | `phone, challenge_id, code, confirmed`，立即冻结账号并进入清理流程 |
+| GET `/cities`、`/schools?q=`、`/schools/:id/campuses`、`/categories` | 公共字典 |
+| POST `/school-suggestions` | `school, campus?, city` |
+| GET `/me/verification` | 本人当前身份、审核状态和历史轮次 |
+| POST `/verification-requests` | `school_id, campus_id, name, student_no, asset_ids, consent_version, note?, card_expires_at?` |
+| GET `/verification-requests/:id` | 仅本人，包含提交的结构化资料与受控图片 ID |
+| POST `/verification-requests/:id/withdraw` | `version` |
+| POST `/assets?purpose=VERIFICATION` | multipart 的首个字段为 `file`。目的还可选 `AVATAR, RECRUITMENT, CONTACT, REPORT` |
+| GET `/assets/:id/content?context=` | 根据上传目的检查当前访问权限；读取他人的头像时传招募上下文 ID |
+| GET `/me/drafts` / POST `/me/drafts` | 本人草稿列表／新建。请求为 `{"payload":{...}}`，支持不完整招募字段 |
+| PATCH / DELETE `/me/drafts/:id` | PATCH 传 `version, payload`，DELETE 传 `version` |
+| GET `/recruitments` | 发现，见下方筛选参数 |
+| GET `/recruitments/:id`、`/recruitments/:id/share` | 详情／分享元数据，受限分享只显示通用标题 |
+| POST `/recruitments` | 发布，必带 `Idempotency-Key`，可传 `draft_id, draft_version` 成功后移除对应草稿 |
+| PATCH `/recruitments/:id` | 提交完整可编辑表单和 `version`。关键字段和范围变更须传 `confirm_changes: true`；省略 `asset_ids` 保留图片，空数组移除图片 |
+| POST `/recruitments/:id/{pause,resume,close,end,cancel}` | `version?`、`reason?`；取消必填原因 |
+| GET / POST `/recruitments/:id/applications` | 发起人审批列表／申请，提交 `version, message` |
+| POST `/applications/:id/{withdraw,accept,reject}` | 撤回、通过或拒绝；拒绝可传 `reason`。审批失去资格的申请会返回实际结果 `INVALIDATED` |
+| POST `/recruitments/:id/join` | 直接加入，提交 `version, message?` |
+| GET `/recruitments/:id/members` | 当前成员读取名单 |
+| POST `/recruitments/:id/leave` | 可传 `reason` |
+| POST `/recruitments/:id/members/:user_id/remove` | 发起人移除，必须传 `reason` |
+| POST `/recruitments/:id/transfers` | 发起转让，提交目标 `user_id` 及招募 `version` |
+| GET `/transfers/:id` | 转让双方读取当前状态 |
+| POST `/transfers/:id/{accept,reject,withdraw}` | 提交转让单 `version`，接受同时提交新的 `contacts` |
+| GET / PUT `/recruitments/:id/contacts` | 有效认证的当前成员读取；发起人修改提交 `version, contacts` |
+| GET `/me/recruitments` | `relation=owned\|joined`，owned 的 `status=ACTIVE\|ENDED\|CANCELLED`，joined 的 `status=current\|history` |
+| GET `/me/applications` | 个人申请，支持 `status`，包含当前成员关系 |
+| GET `/notifications` / `/notifications/unread-count` | `filter=all\|unread\|pending`；待处理与已读独立 |
+| POST `/notifications/:id/read` / `/notifications/read-all` | 标记已读，204 |
+| GET `/users/:id/profile?context=` | 传可访问的招募 ID，按作者、成员或申请上下文授权 |
+| POST `/reports` | `object_type=RECRUITMENT\|USER\|CONTACT, object_id, context_id?, reason, description, asset_ids?`。理由为 `FRAUD, HARASSMENT, FEES, PRIVACY, OTHER` |
+| GET `/me/reports`、`/me/reports/:id` | 本人举报及处理结果 |
+| POST `/appeals` / GET `/me/appeals` | `object_type=RECRUITMENT\|VERIFICATION\|PHONE_CHANGE, object_id, message`；查看本人申诉 |
+| POST `/auth/account-appeals`、`/auth/account-appeals/:id/status` | 禁用账号用 `appeal` 用途的手机号证明提交和查看自己的申诉；创建时须传 `message`，每次请求消费一份证明 |
+| POST `/events/batch` | `events` 最多 20 条，每条为 `id`（UUID）、`type`、`reference_id`、`channel?`。支持 discovery_view、recruitment_view、notification_opened、contact_opened、contact_copied |
+
+加入、审批、转让等写操作支持 `Idempotency-Key`。相同操作、对象、用户和键若对应不同请求体会返回 409。响应超时后以原请求体和原键重试，也可先查我的申请或成员状态。浏览时 `scope=school|city|all` 只决定筛选，经认证用户省略时默认本校，未认证默认公开全部。另支持 `school_id, campus_id, city_id, category, q, location_type, join_mode, time=today|week|recurring, include_full=true`，取返回的 `next_cursor` 翻页。
+
+发布示例，适用于 `POST /api/v1/recruitments`。具体时段改用 `FIXED` 与 `start_at, end_at`，周期活动使用 `RECURRING`、`time_note` 和可选首次 `start_at`。范围为 `SCHOOL/CITY/PUBLIC`，加入方式为 `APPLICATION/DIRECT`。联系类型含 `WECHAT, QQ, QQ_GROUP, WECHAT_QR, QQ_QR`；二维码用 `asset_id` 替代 `value`。费用类别为 `FREE, AA, OTHER`，后两种须填 `fee_note`。
+
+```json
+{
+  "category": "SPORT",
+  "title": "周末球场约球",
+  "description": "周末到学校运动场一起踢足球。",
+  "time_type": "FLEXIBLE",
+  "time_note": "周末等大家到齐后协调开场时间",
+  "location_type": "OFFLINE",
+  "location": "学校运动场",
+  "visibility": "SCHOOL",
+  "join_mode": "APPLICATION",
+  "capacity": 8,
+  "external_count": 2,
+  "fee_type": "FREE",
+  "tags": ["欢迎新手"],
+  "extra": {"sport": "足球"},
+  "contacts": [{"type": "QQ_GROUP", "value": "123456"}]
+}
+```
+
+## 管理端
+
+| 方法与相对路径 | 权限与用途 |
+| --- | --- |
+| POST `/auth/login` | `username, password`，进入独立身份域 |
+| POST `/auth/password`、`/auth/refresh`、`/auth/logout` | 修改密码传 `current_password, new_password`；刷新传 `refresh_token` |
+| GET `/overview`、`/stats` | 工作概览和基础业务指标 |
+| GET `/verification-requests` | `VERIFIER`，审核队列，默认待审 |
+| GET `/verification-requests/:id`、`/verification-requests/:id/assets/:asset_id` | `VERIFIER`，详情及带水印的材料读取 |
+| POST `/verification-requests/:id/{approve,reject}` | `VERIFIER`，审核传 `version, reason?, valid_until?`；退回必填原因 |
+| POST `/users/:id/revoke-verification` | `VERIFIER`，须传 `reason` |
+| GET `/recruitments`、`/recruitments/:id`、`/recruitments/:id/assets/:asset_id` | `MODERATOR`，按类别、学校、城市、状态查询和巡检 |
+| POST `/recruitments/:id/{hide,restore}` | `MODERATOR`，下架传 `reason` |
+| GET `/users` | `USER_ADMIN`，脱敏账号列表，可传 `status` |
+| POST `/users/:id/{disable,restore,revoke-sessions,complete-deletion}` | `USER_ADMIN`，禁用须传 `reason` |
+| GET `/reports`、`/reports/:id`、`/reports/:id/assets/:asset_id` | `MODERATOR`，举报与证据 |
+| POST `/reports/:id/decision` | `MODERATOR`，`status=IN_REVIEW\|RESOLVED\|DISMISSED, resolution?`，结案必填结论 |
+| GET `/reports/:id/contact`、`/reports/:id/contact/assets/:asset_id` | `CONTACT_REVIEWER`，限未完结的联系举报工单，读取留审计 |
+| GET `/appeals`、POST `/appeals/:id/resolve` | `USER_ADMIN`，查询和处理申诉，处理须填 `resolution` |
+| GET/POST `/cities`、`/schools`，GET `/schools/:id/campuses`，POST `/campuses` | `MODERATOR` 或 `SYSTEM`，写入传 `name, enabled`，校区额外传 `school_id, city_id` |
+| PATCH `/{cities,schools,campuses}/:id`，GET `/campuses/:id/impact` | 同字典权限，城市纠错先读影响再传 `confirm_city_change: true` |
+| GET `/categories`、PATCH `/categories/:code` | 同字典权限，写入传 `name, enabled` |
+| GET `/school-suggestions`、POST `/school-suggestions/:id/resolve` | 同字典权限，处理须填 `resolution` |
+| GET `/audit`、`/audit/mine` | 全局审计需 `SYSTEM`，其他管理员可查本人记录 |
+| GET `/jobs/assets`、POST `/jobs/assets/:id/retry` | `SYSTEM`，失败的对象清理及手动重试 |
+| GET/PUT `/policy` | `SYSTEM`，提交完整设置和当前 `version`，认证期限、超时和容量的改动只用于新记录 |
+| GET/POST `/admins`、PATCH `/admins/:id` | `SYSTEM`，查询、创建或停用管理员；创建传 `username, password`，状态修改传 `enabled` |
+| GET `/admins/:id/roles`、PUT/DELETE `/admins/:id/roles/:role` | `SYSTEM`，查看权限定义、授予或撤销角色 |
+
+站内通知和业务在同一 PostgreSQL 事务落库，前端轮询即可读取。Redis 只缓存公共分类字典，队伍访问、联系人读取和校园认证资格始终查询业务库。

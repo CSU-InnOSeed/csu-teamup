@@ -1,0 +1,8 @@
+*
+!cmd/
+!cmd/**
+!internal/
+!internal/**
+!go.mod
+!go.sum
+!config.example.yaml

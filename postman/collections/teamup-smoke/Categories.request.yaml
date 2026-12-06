@@ -1,0 +1,12 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/api/v1/categories'
+order: 2000
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Guests can fetch the enabled categories', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json()).to.be.an('array');
+        pm.expect(pm.response.json().every(row => row.enabled === true)).to.eql(true);
+      });

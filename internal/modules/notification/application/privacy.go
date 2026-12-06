@@ -1,0 +1,16 @@
+package application
+
+import (
+	"csu-teamup/internal/modules/notification/domain"
+	"csu-teamup/internal/shared"
+	"gorm.io/gorm"
+	"time"
+)
+
+func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
+	return tx.Where("user_id=?", user).Delete(&domain.Notification{}).Error
+}
+
+func (s *Service) PurgeExpired(tx *gorm.DB, at time.Time) error {
+	return tx.Where("created_at<?", at.AddDate(-1, 0, 0)).Delete(&domain.Notification{}).Error
+}

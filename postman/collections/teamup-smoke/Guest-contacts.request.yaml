@@ -1,0 +1,12 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/api/v1/recruitments/1/contacts'
+order: 3000
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Guests cannot use the private contacts operation', () => {
+        pm.response.to.have.status(401);
+        pm.expect(pm.response.json().code).to.eql('authentication_required');
+        pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');
+      });

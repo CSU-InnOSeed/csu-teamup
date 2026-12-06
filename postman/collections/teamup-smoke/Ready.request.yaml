@@ -1,0 +1,11 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/readyz'
+order: 1000
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('PostgreSQL and Redis are ready', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().status).to.eql('ready');
+      });

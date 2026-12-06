@@ -1,0 +1,26 @@
+package infrastructure
+
+import (
+	"csu-teamup/internal/modules/recruitment/domain"
+	"gorm.io/gorm"
+)
+
+func Migrate(tx *gorm.DB) error {
+	return tx.AutoMigrate(&domain.Recruitment{}, &domain.Draft{}, &domain.Application{}, &domain.Membership{}, &domain.Transfer{}, &domain.Contact{}, &domain.Idempotency{})
+}
+
+func AddConstraints(tx *gorm.DB) error {
+	for _, statement := range []string{
+		"CREATE UNIQUE INDEX one_pending_application ON applications(recruitment_id,user_id) WHERE status='PENDING'",
+		"CREATE UNIQUE INDEX one_membership ON memberships(recruitment_id,user_id) WHERE left_at IS NULL",
+		"CREATE UNIQUE INDEX one_recruitment_owner ON memberships(recruitment_id) WHERE left_at IS NULL AND role='OWNER'",
+		"CREATE UNIQUE INDEX one_pending_transfer ON transfers(recruitment_id) WHERE status='PENDING'",
+		"CREATE INDEX recruitment_feed ON recruitments(created_at DESC,id DESC) WHERE moderation_status='NORMAL' AND activity_status='ACTIVE' AND recruit_status='OPEN'",
+		"ALTER TABLE recruitments ADD CONSTRAINT recruitment_capacity CHECK (capacity BETWEEN 2 AND 100 AND member_count >= 1 AND external_count >= 0 AND member_count + external_count <= capacity)",
+	} {
+		if err := tx.Exec(statement).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -1,0 +1,30 @@
+package application
+
+import (
+	"csu-teamup/internal/modules/governance/domain"
+	"csu-teamup/internal/shared"
+	"gorm.io/gorm"
+	"time"
+)
+
+func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
+	for _, model := range []any{&domain.Event{}, &domain.Appeal{}} {
+		if err := tx.Where("user_id=?", user).Delete(model).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Model(&domain.Report{}).Where("user_id=?", user).Update("description", "").Error
+}
+
+func (s *Service) HasOpenReports(tx *gorm.DB, id shared.ID) (bool, error) {
+	var count int64
+	err := tx.Model(&domain.Report{}).Where("context_id=? AND status IN ('OPEN','IN_REVIEW')", id).Count(&count).Error
+	return count > 0, err
+}
+
+func (s *Service) PurgeExpired(tx *gorm.DB, at time.Time) error {
+	if err := tx.Where("created_at<?", at.AddDate(0, 0, -90)).Delete(&domain.Event{}).Error; err != nil {
+		return err
+	}
+	return tx.Where("created_at<?", at.AddDate(0, 0, -180)).Delete(&domain.Audit{}).Error
+}

@@ -1,0 +1,15 @@
+listen: ":8080"
+snowflake_node: 1
+origins:
+  - "http://localhost:5173"
+  - "http://localhost:5174"
+trusted_proxies: []
+single_login: false
+trace: false
+sms:
+  url: "http://localhost:8091/send"
+s3:
+  url: "http://localhost:9000"
+  bucket: "teamup-private"
+  region: "us-east-1"
+  path_style: true

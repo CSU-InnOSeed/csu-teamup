@@ -1,0 +1,525 @@
+package application
+
+import (
+	"context"
+	teamstore "csu-teamup/internal/modules/recruitment/infrastructure"
+	"errors"
+	"reflect"
+	"strings"
+	"time"
+
+	accountdomain "csu-teamup/internal/modules/account/domain"
+	assetdomain "csu-teamup/internal/modules/asset/domain"
+	campusdomain "csu-teamup/internal/modules/campus/domain"
+	"csu-teamup/internal/modules/recruitment/domain"
+	storage "csu-teamup/internal/platform/postgres"
+	"csu-teamup/internal/shared"
+	"gorm.io/gorm"
+)
+
+type RecruitInput struct {
+	domain.RecruitmentFields
+	Category       string         `json:"category"`
+	JoinMode       string         `json:"join_mode"`
+	Version        int            `json:"version"`
+	Assets         []string       `json:"asset_ids"`
+	Contacts       []ContactInput `json:"contacts,omitempty"`
+	DraftID        shared.ID      `json:"draft_id,string,omitempty"`
+	DraftVersion   int            `json:"draft_version,omitempty"`
+	ConfirmChanges bool           `json:"confirm_changes,omitempty"`
+}
+
+func (c Commands) Publish(user shared.ID, in RecruitInput) (domain.Recruitment, error) {
+	s, tx := c.service, c.tx
+	_, err := s.Account.LockUserStatus(tx, user)
+	if err != nil {
+		return domain.Recruitment{}, err
+	}
+	i, err := s.Campus.RequireCampus(tx, user)
+	if err != nil {
+		return domain.Recruitment{}, err
+	}
+	if in.DraftID != 0 {
+		var d domain.Draft
+		if err := storage.Lock(tx, &d, in.DraftID); err != nil {
+			return domain.Recruitment{}, err
+		}
+		if d.UserID != user {
+			return domain.Recruitment{}, shared.ErrMissing
+		}
+		if d.Version != in.DraftVersion {
+			return domain.Recruitment{}, shared.ErrVersion
+		}
+	}
+	if in.Visibility == "" {
+		in.Visibility = "SCHOOL"
+	}
+	if in.JoinMode == "" {
+		in.JoinMode = "APPLICATION"
+	}
+	if !shared.OneOf(in.JoinMode, "APPLICATION", "DIRECT") || len(in.Assets) > 3 || len(in.Contacts) == 0 || in.Capacity <= 1+in.ExternalCount {
+		return domain.Recruitment{}, shared.ErrInvalid
+	}
+	var category campusdomain.Category
+	if err := tx.Take(&category, "code=? AND enabled", in.Category).Error; err != nil {
+		return domain.Recruitment{}, storage.Missing(err)
+	}
+	p, err := s.Governance.Policy(tx)
+	if err != nil {
+		return domain.Recruitment{}, err
+	}
+	if in.Capacity > p.MaxCapacity {
+		return domain.Recruitment{}, shared.ErrInvalid
+	}
+	t := shared.Now()
+	if err := in.RecruitmentFields.Validate(in.Category, t, time.Time{}, shared.Now(), 1); err != nil {
+		return domain.Recruitment{}, err
+	}
+	var names struct{ SchoolName, CampusName, CityName string }
+	if err := tx.Raw("SELECT schools.name school_name,campuses.name campus_name,cities.name city_name FROM schools, campuses, cities WHERE schools.id=? AND campuses.id=? AND cities.id=?", i.SchoolID, i.CampusID, i.CityID).Scan(&names).Error; err != nil {
+		return domain.Recruitment{}, err
+	}
+	r := domain.Recruitment{ID: s.ID(), OwnerID: user, PublisherID: user, CapacityLimit: p.MaxCapacity, Category: in.Category, JoinMode: in.JoinMode, SchoolID: i.SchoolID, CampusID: i.CampusID, CityID: i.CityID,
+		SchoolName: names.SchoolName, CampusName: names.CampusName, CityName: names.CityName, VerificationID: i.VerificationID,
+		RecruitmentFields: in.RecruitmentFields, RecruitStatus: "OPEN", ActivityStatus: "ACTIVE", ModerationStatus: "NORMAL", Version: 1, MemberCount: 1, CreatedAt: t}
+	if err := tx.Create(&r).Error; err != nil {
+		return r, err
+	}
+	if err := tx.Create(&domain.Membership{ID: s.ID(), RecruitmentID: r.ID, UserID: user, Role: "OWNER", JoinedAt: t}).Error; err != nil {
+		return r, err
+	}
+	ids, err := shared.ParseIDs(in.Assets)
+	if err != nil {
+		return r, err
+	}
+	if err := s.Bindings.BindAssets(tx, user, r.ID, assetdomain.AssetRecruitment, ids); err != nil {
+		return r, err
+	}
+	if err := s.replaceContacts(tx, user, r.ID, in.Contacts); err != nil {
+		return r, err
+	}
+	if in.DraftID != 0 {
+		err = tx.Delete(&domain.Draft{}, "id=? AND user_id=?", in.DraftID, user).Error
+	}
+	return r, err
+}
+
+func scopeAllows(r domain.Recruitment, i campusdomain.Identity, t time.Time) bool {
+	return r.Visibility == "PUBLIC" || (i.Valid(t) && ((r.Visibility == "SCHOOL" && r.SchoolID == i.SchoolID) || (r.Visibility == "CITY" && r.CityID == i.CityID)))
+}
+
+func (s *Service) Readable(tx *gorm.DB, user, id shared.ID) (domain.Recruitment, domain.Membership, error) {
+	var r domain.Recruitment
+	if err := tx.Take(&r, "id=? AND moderation_status='NORMAL'", id).Error; err != nil {
+		return r, domain.Membership{}, storage.Missing(err)
+	}
+	m, err := teamstore.CurrentMembership(tx, user, id)
+	if err != nil || m.ID != 0 {
+		return r, m, err
+	}
+	i, err := s.Campus.Identity(tx, user)
+	if err != nil {
+		return r, m, err
+	}
+	if !scopeAllows(r, i, shared.Now()) {
+		return r, m, shared.ErrMissing
+	}
+	return r, m, nil
+}
+
+func (r *Service) ContactAccess(tx *gorm.DB, user, id shared.ID) (domain.Recruitment, error) {
+	recruitment, member, err := r.Readable(tx, user, id)
+	if err != nil {
+		return recruitment, err
+	}
+	if member.ID == 0 || recruitment.ActivityStatus != "ACTIVE" {
+		return recruitment, shared.ErrMissing
+	}
+	i, err := r.Campus.Identity(tx, user)
+	if err != nil {
+		return recruitment, err
+	}
+	if !i.Valid(shared.Now()) {
+		return recruitment, shared.ErrMissing
+	}
+	return recruitment, nil
+}
+
+type Browse struct {
+	User, School, Campus, City, Cursor             shared.ID
+	Scope, Category, Keyword, Location, Mode, Time string
+	IncludeFull                                    bool
+	Limit                                          int
+}
+
+type Feed struct {
+	Items      []RecruitmentView `json:"items"`
+	NextCursor shared.ID         `json:"next_cursor,string,omitempty"`
+}
+
+func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
+	db := s.DB.WithContext(ctx)
+	i, err := s.Campus.Identity(db, p.User)
+	if err != nil {
+		return Feed{}, err
+	}
+	t := shared.Now()
+	q := db.Model(&domain.Recruitment{}).Where("moderation_status='NORMAL' AND activity_status='ACTIVE' AND recruit_status='OPEN' AND deadline>?", t).
+		Where("EXISTS (SELECT 1 FROM identities owner_identity JOIN users ON users.id=owner_identity.user_id WHERE owner_identity.user_id=recruitments.owner_id AND owner_identity.revoked_at IS NULL AND owner_identity.valid_until>? AND users.status='ACTIVE')", t)
+	if i.Valid(t) {
+		q = q.Where("(visibility='PUBLIC' OR (visibility='SCHOOL' AND school_id=?) OR (visibility='CITY' AND city_id=?))", i.SchoolID, i.CityID)
+		if p.Scope == "" {
+			p.Scope = "school"
+		}
+	} else {
+		q = q.Where("visibility='PUBLIC'")
+	}
+	if !shared.OneOf(p.Scope, "", "school", "city", "all") || !shared.OneOf(p.Location, "", "ONLINE", "OFFLINE") || !shared.OneOf(p.Mode, "", "APPLICATION", "DIRECT") {
+		return Feed{}, shared.ErrInvalid
+	}
+	if p.Scope == "school" && p.School == 0 {
+		p.School = i.SchoolID
+	}
+	if p.Scope == "city" && p.City == 0 {
+		p.City = i.CityID
+	}
+	if p.School != 0 {
+		q = q.Where("school_id=?", p.School)
+	}
+	if p.City != 0 {
+		q = q.Where("city_id=?", p.City)
+	}
+	if p.Campus != 0 {
+		q = q.Where("campus_id=?", p.Campus)
+	}
+	if p.Category != "" {
+		q = q.Where("category=?", p.Category)
+	}
+	if p.Location != "" {
+		q = q.Where("location_type=?", p.Location)
+	}
+	if p.Mode != "" {
+		q = q.Where("join_mode=?", p.Mode)
+	}
+	if !p.IncludeFull {
+		q = q.Where("member_count+external_count < capacity")
+	}
+	if keyword := strings.TrimSpace(p.Keyword); keyword != "" {
+		if !shared.ValidLength(keyword, 1, 50) {
+			return Feed{}, shared.ErrInvalid
+		}
+		token := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(keyword) + "%"
+		q = q.Where("(title ILIKE ? ESCAPE '!' OR description ILIKE ? ESCAPE '!' OR COALESCE(tags::text,'') ILIKE ? ESCAPE '!')", token, token, token)
+	}
+	switch p.Time {
+	case "":
+	case "today", "week":
+		y, m, d := t.In(shared.Beijing).Date()
+		start := time.Date(y, m, d, 0, 0, 0, 0, shared.Beijing)
+		days := 1
+		if p.Time == "week" {
+			days = 7
+		}
+		q = q.Where("start_at>=? AND start_at<?", start, start.AddDate(0, 0, days))
+	case "recurring":
+		q = q.Where("time_type IN ('RECURRING','FLEXIBLE')")
+	default:
+		return Feed{}, shared.ErrInvalid
+	}
+	if p.Cursor != 0 {
+		q = q.Where("(created_at,id) < (SELECT created_at,id FROM recruitments WHERE id=?)", p.Cursor)
+	}
+	limit := p.Limit
+	if limit < 1 {
+		limit = 20
+	}
+	limit = min(limit, 50)
+	var rows []domain.Recruitment
+	if err := q.Order("created_at DESC,id DESC").Limit(limit + 1).Find(&rows).Error; err != nil {
+		return Feed{}, err
+	}
+	result := Feed{Items: make([]RecruitmentView, 0, len(rows))}
+	if len(rows) > limit {
+		result.NextCursor = rows[limit-1].ID
+		rows = rows[:limit]
+	}
+	for _, r := range rows {
+		item, err := s.recruitmentView(db, r, p.User, i, domain.Membership{})
+		if err != nil {
+			return Feed{}, err
+		}
+		result.Items = append(result.Items, item)
+	}
+	return result, nil
+}
+
+type Capabilities struct {
+	CanApply              bool   `json:"can_apply"`
+	CanJoin               bool   `json:"can_join"`
+	CanManage             bool   `json:"can_manage"`
+	CanEdit               bool   `json:"can_edit"`
+	CanDecideApplications bool   `json:"can_decide_applications"`
+	CanResume             bool   `json:"can_resume"`
+	CanViewContacts       bool   `json:"can_view_contacts"`
+	CanLeave              bool   `json:"can_leave"`
+	Reason                string `json:"reason,omitempty"`
+}
+
+type RecruitmentView struct {
+	domain.Recruitment
+	Status       string                `json:"status"`
+	Confirmed    int                   `json:"confirmed_count"`
+	Remaining    int                   `json:"remaining_count"`
+	Assets       []string              `json:"asset_ids"`
+	Owner        accountdomain.Profile `json:"owner"`
+	Capabilities Capabilities          `json:"capabilities"`
+}
+
+func (s *Service) effectiveState(tx *gorm.DB, r domain.Recruitment, t time.Time) (string, error) {
+	state := r.StateAt(t)
+	if r.ActivityStatus == "ACTIVE" && r.ModerationStatus == "NORMAL" && r.RecruitStatus == "OPEN" {
+		i, err := s.Campus.Identity(tx, r.OwnerID)
+		if err != nil {
+			return "", err
+		}
+		if !i.Valid(t) {
+			state = "PAUSED"
+		}
+	}
+	return state, nil
+}
+
+func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared.ID, i campusdomain.Identity, m domain.Membership) (RecruitmentView, error) {
+	t := shared.Now()
+	state, err := s.effectiveState(tx, r, t)
+	if err != nil {
+		return RecruitmentView{}, err
+	}
+	p, err := s.Account.Profile(tx, r.OwnerID)
+	if err != nil {
+		return RecruitmentView{}, err
+	}
+	if r.ActivityStatus != "ACTIVE" {
+		summary := domain.Recruitment{ID: r.ID, OwnerID: r.OwnerID, Category: r.Category, RecruitStatus: r.RecruitStatus, ActivityStatus: r.ActivityStatus,
+			ModerationStatus: r.ModerationStatus, ActivityReason: r.ActivityReason, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, MemberCount: r.MemberCount,
+			RecruitmentFields: domain.RecruitmentFields{Title: r.Title, Capacity: r.Capacity, ExternalCount: r.ExternalCount}}
+		return RecruitmentView{Recruitment: summary, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Assets: []string{},
+			Owner: accountdomain.Profile{ID: p.ID, Nickname: p.Nickname}, Capabilities: Capabilities{Reason: state}}, nil
+	}
+	assets, err := s.Bindings.AssetIDs(tx, assetdomain.AssetRecruitment, r.ID)
+	if err != nil {
+		return RecruitmentView{}, err
+	}
+	manage := user != 0 && r.OwnerID == user
+	verifiedOwner := manage && i.Valid(t)
+	c := Capabilities{CanManage: manage, CanEdit: verifiedOwner,
+		CanDecideApplications: verifiedOwner && r.RecruitStatus != "CLOSED" && t.Before(r.Deadline),
+		CanResume:             verifiedOwner && r.RecruitStatus == "PAUSED" && t.Before(r.Deadline),
+		CanViewContacts:       m.ID != 0 && i.Valid(t), CanLeave: m.ID != 0 && r.OwnerID != user}
+	switch {
+	case m.ID != 0:
+		c.Reason = "already_member"
+	case user == 0:
+		c.Reason = "authentication_required"
+	case !i.Valid(t):
+		c.Reason = "campus_verification_required"
+	case !scopeAllows(r, i, t):
+		c.Reason = "not_accessible"
+	case state != "OPEN":
+		c.Reason = state
+	default:
+		var restricted int64
+		if err := tx.Model(&domain.Membership{}).Where("recruitment_id=? AND user_id=? AND (removed OR left_at IS NULL)", r.ID, user).Count(&restricted).Error; err != nil {
+			return RecruitmentView{}, err
+		}
+		if restricted > 0 {
+			c.Reason = "already_member_or_removed"
+			break
+		}
+		var a domain.Application
+		err := tx.Take(&a, "recruitment_id=? AND user_id=? AND status IN ('REJECTED','PENDING')", r.ID, user).Error
+		if err == nil {
+			c.Reason = a.Status
+			break
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return RecruitmentView{}, err
+		}
+		c.CanJoin = r.JoinMode == "DIRECT"
+		c.CanApply = r.JoinMode == "APPLICATION"
+	}
+	return RecruitmentView{Recruitment: r, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Remaining: r.Capacity - r.MemberCount - r.ExternalCount, Assets: assets, Owner: p, Capabilities: c}, nil
+}
+
+func (s *Service) Recruitment(ctx context.Context, user, id shared.ID) (RecruitmentView, error) {
+	db := s.DB.WithContext(ctx)
+	r, m, err := s.Readable(db, user, id)
+	if err != nil {
+		return RecruitmentView{}, err
+	}
+	i, err := s.Campus.Identity(db, user)
+	if err != nil {
+		return RecruitmentView{}, err
+	}
+	return s.recruitmentView(db, r, user, i, m)
+}
+
+func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.Recruitment, error) {
+	s, tx := c.service, c.tx
+	var r domain.Recruitment
+	if err := storage.Lock(tx, &r, id); err != nil {
+		return r, err
+	}
+	if r.OwnerID != user {
+		return r, shared.ErrMissing
+	}
+	if r.ActivityStatus != "ACTIVE" || r.ModerationStatus != "NORMAL" {
+		return r, shared.ErrState
+	}
+	if _, err := s.Campus.RequireCampus(tx, user); err != nil {
+		return r, err
+	}
+	if in.Version != r.Version {
+		return r, shared.ErrVersion
+	}
+	if (in.Category != "" && in.Category != r.Category) || (in.JoinMode != "" && in.JoinMode != r.JoinMode) || len(in.Assets) > 3 ||
+		len(in.Contacts) > 0 || in.DraftID != 0 {
+		return r, shared.ErrInvalid
+	}
+	if err := in.RecruitmentFields.Validate(r.Category, r.CreatedAt, r.Deadline, shared.Now(), r.MemberCount); err != nil {
+		return r, err
+	}
+	next := in.RecruitmentFields
+	if next.Capacity > r.CapacityLimit {
+		return r, shared.ErrInvalid
+	}
+	if r.RecruitStatus == "CLOSED" && !next.Deadline.Equal(r.Deadline) {
+		return r, shared.ErrState
+	}
+	critical := !reflect.DeepEqual(r.StartAt, next.StartAt) || !reflect.DeepEqual(r.EndAt, next.EndAt) ||
+		r.TimeType != next.TimeType || r.TimeNote != next.TimeNote || r.Location != next.Location ||
+		r.LocationType != next.LocationType || r.FeeType != next.FeeType || r.FeeNote != next.FeeNote ||
+		r.Requirements != next.Requirements || r.Capacity != next.Capacity
+	scopeChanged := r.Visibility != next.Visibility
+	if (critical || scopeChanged) && !in.ConfirmChanges {
+		return r, shared.Problem(409, "confirmation_required")
+	}
+	if !shared.Now().Before(r.Deadline) {
+		if err := s.invalidateApplications(tx, r.ID, "deadline_passed", nil); err != nil {
+			return r, err
+		}
+	}
+	r.RecruitmentFields = next
+	r.Version++
+	if in.Assets != nil {
+		ids, err := shared.ParseIDs(in.Assets)
+		if err != nil {
+			return r, err
+		}
+		if err := s.Bindings.ReplaceAssets(tx, user, r.ID, assetdomain.AssetRecruitment, ids); err != nil {
+			return r, err
+		}
+	}
+	if err := tx.Save(&r).Error; err != nil {
+		return r, err
+	}
+	if critical {
+		if err := s.invalidateApplications(tx, r.ID, "recruitment_changed", nil); err != nil {
+			return r, err
+		}
+		if err := s.notifyMembers(tx, r, "RECRUITMENT_CHANGED", r.ID); err != nil {
+			return r, err
+		}
+	} else if scopeChanged {
+		if err := s.invalidateApplications(tx, r.ID, "visibility_changed", func(a domain.Application) (bool, error) {
+			i, err := s.Campus.Identity(tx, a.UserID)
+			return !scopeAllows(r, i, shared.Now()), err
+		}); err != nil {
+			return r, err
+		}
+	}
+	return r, nil
+}
+
+func (c Commands) StateRecruitment(user, id shared.ID, action string, version int, reason string) (domain.Recruitment, error) {
+	s, tx := c.service, c.tx
+	var r domain.Recruitment
+	if err := storage.Lock(tx, &r, id); err != nil {
+		return r, err
+	}
+	if r.OwnerID != user {
+		return r, shared.ErrMissing
+	}
+	if (action == "end" && r.ActivityStatus == "ENDED") || (action == "cancel" && r.ActivityStatus == "CANCELLED") ||
+		(action == "close" && r.RecruitStatus == "CLOSED") || (action == "pause" && r.RecruitStatus == "PAUSED") {
+		return r, nil
+	}
+	if r.ActivityStatus != "ACTIVE" || ((action != "end" && action != "cancel") && r.ModerationStatus != "NORMAL") {
+		return r, shared.ErrState
+	}
+	if version > 0 && version != r.Version {
+		return r, shared.ErrVersion
+	}
+	if action == "resume" {
+		if _, err := s.Campus.RequireCampus(tx, user); err != nil {
+			return r, err
+		}
+	}
+	if err := r.ChangeState(action, reason, shared.Now()); err != nil {
+		return r, err
+	}
+	if shared.OneOf(action, "close", "end", "cancel") {
+		if err := s.invalidateApplications(tx, r.ID, action, nil); err != nil {
+			return r, err
+		}
+
+		if err := s.notifyMembers(tx, r, "RECRUITMENT_"+strings.ToUpper(action), r.ID); err != nil {
+			return r, err
+		}
+		if r.ActivityStatus != "ACTIVE" {
+			if err := tx.Model(&domain.Transfer{}).Where("recruitment_id=? AND status='PENDING'", r.ID).Update("status", "INVALIDATED").Error; err != nil {
+				return r, err
+			}
+			if err := s.replaceContacts(tx, user, r.ID, nil); err != nil {
+				return r, err
+			}
+		}
+	}
+	return r, tx.Save(&r).Error
+}
+
+func (s *Service) invalidateApplications(tx *gorm.DB, id shared.ID, reason string, match func(domain.Application) (bool, error)) error {
+	var rows []domain.Application
+	if err := tx.Where("recruitment_id=? AND status='PENDING'", id).Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, a := range rows {
+		if match != nil {
+			ok, err := match(a)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+		}
+		if err := s.applicationResult(tx, a, "INVALIDATED", reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) Share(ctx context.Context, id shared.ID) (map[string]string, error) {
+	db := s.DB.WithContext(ctx)
+	var r domain.Recruitment
+	err := db.Take(&r, "id=? AND moderation_status='NORMAL' AND activity_status='ACTIVE' AND visibility='PUBLIC'", id).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	title := "校园组队邀请"
+	if r.Visibility == "PUBLIC" {
+		title = r.Title
+	}
+	return map[string]string{"title": title, "path": "/recruitments/" + shared.Number(id)}, nil
+}
