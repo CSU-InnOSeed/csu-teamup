@@ -15,24 +15,42 @@
 
 跨模块用例通过调用方定义的小接口协作。招募变更、通知写入、附件绑定和注销清理需要一起提交时，会传入同一个 PostgreSQL 事务。通知待办和运营统计通过同库只读查询生成。
 
+## Docker Compose 测试环境
+
+在仓库根目录执行以下命令，构建并启动后端、PostgreSQL、Redis、S3 兼容对象存储和测试短信网关。对象存储自动创建 `teamup-private` 私有桶，后端启动时自动迁移数据库。
+
+```bash
+docker compose up --build --wait
+curl -f http://127.0.0.1:8080/readyz
+```
+
+后端默认通过本机 `127.0.0.1:8080` 访问。若端口已被占用，可在 `compose.yaml` 的 `teamup.ports` 中修改宿主机端口。测试学生登录时，发码后运行 `docker compose logs --tail=20 sms`，按返回的 `challenge_id` 查找验证码。测试管理端时，首次启动后执行下列命令，按提示设置管理员密码。
+
+```bash
+docker compose exec teamup /usr/local/bin/teamup -config /app/config.yaml -bootstrap-admin admin
+```
+
+`docker compose down` 停止环境并保留数据，`docker compose down -v` 同时清除测试数据库、Redis 数据和上传文件。内置凭据和验证码日志仅用于本机测试。
+
 ## 本机启动
 
 准备 Go 1.26、PostgreSQL、Redis、私有 MinIO/S3 桶，以及能接收下列请求的短信网关。创建一个空 PostgreSQL 数据库，再复制配置。
 
 ```bash
 cp config.example.yaml config.yaml
-export TEAMUP_POSTGRES_DSN='postgres://teamup:YOUR_PASSWORD@localhost:5432/teamup?sslmode=disable'
-export TEAMUP_REDIS_URL='redis://localhost:6379/0'
-export TEAMUP_JWT_SECRET="$(openssl rand -hex 32)"
-export TEAMUP_DATA_KEY="$(openssl rand -base64 32)"
-export TEAMUP_SMS_TOKEN='YOUR_SMS_GATEWAY_TOKEN'
-export TEAMUP_S3_ACCESS_KEY='YOUR_S3_ACCESS_KEY'
-export TEAMUP_S3_SECRET_KEY='YOUR_S3_SECRET_KEY'
+chmod 600 config.yaml
+openssl rand -hex 32
+openssl rand -base64 32
+```
+
+用上面两条命令生成的值分别填写 `jwt_secret` 和 `data_key`，并在同一文件中填写 `postgres_dsn`、`redis_url`、`sms.token` 和 S3 凭据。已有部署应将现有密钥原样迁入 YAML。配置完成后启动服务。
+
+```bash
 go run ./cmd/teamup -bootstrap-admin admin
 go run ./cmd/teamup
 ```
 
-保存 JWT 密钥和数据加密密钥以供重启使用。丢失数据密钥后，已保存的认证材料字段、联系值和草稿无法解密。生产环境通过秘密管理系统注入这些环境变量，使用 TLS，分别配置 H5 和后台的 CORS 源，按实际入口填写可信代理。多实例需为每个实例配置不同的 `snowflake_node`。校园认证默认有效 12 个月，短信和业务时限默认采用 PRD 基线。
+保存 JWT 密钥和数据加密密钥以供重启使用。丢失数据密钥后，已保存的认证材料字段、联系值和草稿无法解密。生产环境使用限制访问的配置文件和 TLS，分别配置 H5 和后台的 CORS 源，按实际入口填写可信代理。多实例需为每个实例配置不同的 `snowflake_node`。校园认证默认有效 12 个月，短信和业务时限默认采用 PRD 基线。
 
 引导管理员从终端安全输入初始密码，只在空管理员表时生效。初始账号拥有 `SYSTEM` 角色，首次登录通过 `POST /admin/api/v1/auth/password` 修改密码并重新登录。用后台角色接口给运营账号分别授予 `VERIFIER`、`MODERATOR`、`USER_ADMIN` 等所需角色；`SYSTEM` 自身没有证件或联系方式读取权限。先录入城市，再录入学校和校区。六个分类随迁移初始化。
 
@@ -44,25 +62,25 @@ go run ./cmd/teamup
 
 ```http
 POST /send
-Authorization: Bearer <TEAMUP_SMS_TOKEN>
+Authorization: Bearer <sms.token>
 Content-Type: application/json
 
 {"phone":"+8613800000000","purpose":"login","challenge_id":"<challenge>","code":"123456"}
 ```
 
-**存储**使用私有 S3 桶，服务以 AWS SigV4 签名执行对象的 PUT、GET、DELETE。MinIO 可以用 Docker 单独部署并创建私有桶，配置 path-style 寻址；云 S3 可改为虚拟主机寻址，临时凭据可附带 `TEAMUP_S3_SESSION_TOKEN`。用于本服务的凭据仅需访问该桶的 `teamup/assets/` 前缀。浏览器使用服务的文件读取接口，证件审核预览会加审核人和时间水印。
+**存储**使用私有 S3 桶，服务以 AWS SigV4 签名执行对象的 PUT、GET、DELETE。MinIO 可以用 Docker 单独部署并创建私有桶，配置 path-style 寻址；云 S3 可改为虚拟主机寻址，临时凭据可附带 `s3.session_token`。用于本服务的凭据仅需访问该桶的 `teamup/assets/` 前缀。浏览器使用服务的文件读取接口，证件审核预览会加审核人和时间水印。
 
-**观测**使用结构化 slog 记录请求路由、结果、耗时和 trace ID，关闭敏感请求内容记录。启用 YAML 的 `trace` 并配置 OTLP HTTP 环境变量后可向 Collector 导出请求、外部依赖和后台维护的 trace。后台概览及清理任务接口可查看处理积压、待注销和清理失败。
+**观测**使用结构化 slog 记录请求路由、结果、耗时和 trace ID，关闭敏感请求内容记录。在 YAML 中设置 `trace.enabled: true`、填写完整的 `trace.endpoint`（通常以 `/v1/traces` 结尾）及所需的 `trace.headers` 后可向 Collector 导出请求、外部依赖和后台维护的 trace。后台概览及清理任务接口可查看处理积压、待注销和清理失败。
 
 ## Docker
 
 ```bash
 docker build -t csu-teamup .
-docker run --rm -p 8080:8080 --env-file /secure/teamup.env \
+docker run --rm -p 8080:8080 \
   --mount type=bind,source="$PWD/config.yaml",target=/app/config.yaml,readonly csu-teamup
 ```
 
-镜像只运行应用。容器连接宿主机 PostgreSQL、Redis 和 MinIO 时，应配置容器能够访问的宿主地址，Docker Desktop 可使用 `host.docker.internal`。可在镜像命令末尾传 `-config /app/config.yaml -migrate` 单独迁移，或使用交互终端运行 `-config /app/config.yaml -bootstrap-admin admin`。
+镜像只运行应用。挂载的配置文件应允许容器内的 `teamup` 用户读取。容器连接宿主机 PostgreSQL、Redis 和 MinIO 时，应配置容器能够访问的宿主地址，Docker Desktop 可使用 `host.docker.internal`。可在镜像命令末尾传 `-config /app/config.yaml -migrate` 单独迁移，或使用交互终端运行 `-config /app/config.yaml -bootstrap-admin admin`。
 
 ## 验证与交付
 

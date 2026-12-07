@@ -5,11 +5,11 @@
 - 部署时配置真实短信网关、上线审核人员、后台角色、学校字典及隐私说明。开启网关和对象存储侧的失败监控，告警关注发码异常、超时审核、清理积压、HTTP 5xx 和延迟。
 - 试点前用真实网关和私有桶走完整旅程，关注审核图片访问、申请审批争最后一席、禁用及退出权限收回。真机、性能、存储备份和生产环境恢复单独验收，以 PRD 11 的条件为准。
 
-PostgreSQL 备份和空库恢复示例，数据库连接使用 psql 支持的 URI，密码通过安全渠道提供。
+PostgreSQL 备份和空库恢复示例，数据库连接可写入 PostgreSQL 客户端的连接服务文件，示例中的服务名分别对应源库和恢复库。
 
 ```bash
-pg_dump -Fc --file teamup.dump "${TEAMUP_DATABASE_URI}"
-pg_restore --exit-on-error --no-owner --dbname "${TEAMUP_RESTORE_DATABASE_URI}" teamup.dump
+pg_dump -Fc --file teamup.dump "service=teamup"
+pg_restore --exit-on-error --no-owner --dbname "service=teamup_restore" teamup.dump
 ```
 
 恢复演练须从同一备份窗口恢复对象并核对受保护文件读取。集成脚本验证 PostgreSQL 备份可恢复且恢复后的唯一负责人关系正确；其短信和 S3 对端为测试服务。

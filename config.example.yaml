@@ -5,10 +5,21 @@ origins:
   - "http://localhost:5174"
 trusted_proxies: []
 single_login: false
-trace: false
+postgres_dsn: "postgres://teamup:YOUR_PASSWORD@localhost:5432/teamup?sslmode=disable"
+redis_url: "redis://localhost:6379/0"
+jwt_secret: "REPLACE_WITH_OPENSSL_RAND_HEX_32"
+data_key: "REPLACE_WITH_OPENSSL_RAND_BASE64_32"
+trace:
+  enabled: false
+  endpoint: "http://localhost:4318/v1/traces"
+  headers: {}
 sms:
+  token: "YOUR_SMS_GATEWAY_TOKEN"
   url: "http://localhost:8091/send"
 s3:
+  access_key: "YOUR_S3_ACCESS_KEY"
+  secret_key: "YOUR_S3_SECRET_KEY"
+  session_token: ""
   url: "http://localhost:9000"
   bucket: "teamup-private"
   region: "us-east-1"

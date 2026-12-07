@@ -146,7 +146,7 @@ func (s *Service) ReviewAsset(ctx context.Context, admin, id, parent shared.ID, 
 	}
 	dst := image.NewRGBA(src.Bounds())
 	draw.Copy(dst, dst.Bounds().Min, src, src.Bounds(), draw.Src, nil)
-	label := fmt.Sprintf("Reviewer %d | %s", admin, shared.Now().In(shared.Beijing).Format(time.DateTime))
+	label := fmt.Sprintf("Reviewer %d | %s", admin, shared.Now().In(shared.Shanghai()).Format(time.DateTime))
 	face := basicfont.Face7x13
 	w := font.MeasureString(face, label).Ceil() + 12
 	for y := dst.Bounds().Min.Y + 22; y < dst.Bounds().Max.Y+22; y += max(100, dst.Bounds().Dy()/4) {

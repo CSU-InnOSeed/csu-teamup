@@ -214,8 +214,8 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 	switch p.Time {
 	case "":
 	case "today", "week":
-		y, m, d := t.In(shared.Beijing).Date()
-		start := time.Date(y, m, d, 0, 0, 0, 0, shared.Beijing)
+		y, m, d := t.In(shared.Shanghai()).Date()
+		start := time.Date(y, m, d, 0, 0, 0, 0, shared.Shanghai())
 		days := 1
 		if p.Time == "week" {
 			days = 7

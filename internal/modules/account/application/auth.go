@@ -232,9 +232,9 @@ func (s *Service) SendSMS(ctx context.Context, user shared.ID, input SMSInput) (
 	default:
 		return Challenge{}, shared.ErrInvalid
 	}
-	stamp := shared.Now().In(shared.Beijing)
+	stamp := shared.Now().In(shared.Shanghai())
 	y, m, d := stamp.Date()
-	dailyTTL := time.Date(y, m, d+1, 0, 0, 0, 0, shared.Beijing).Unix() - stamp.Unix()
+	dailyTTL := time.Date(y, m, d+1, 0, 0, 0, 0, shared.Shanghai()).Unix() - stamp.Unix()
 	prefix := s.smsPrefix(phone)
 	keys := []string{prefix + "cooldown", prefix + stamp.Format("2006-01-02"), prefix + purpose + ":" + shared.Number(user)}
 	id := rand.Text()

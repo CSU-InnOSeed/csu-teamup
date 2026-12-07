@@ -32,8 +32,6 @@ var (
 	ErrUnavailable = Problem(503, "dependency_unavailable")
 )
 
-var Beijing = time.FixedZone("Asia/Shanghai", 8*60*60)
-
 func Now() time.Time { return time.Now().UTC() }
 
 func Number[T ~int64](n T) string { return strconv.FormatInt(int64(n), 10) }

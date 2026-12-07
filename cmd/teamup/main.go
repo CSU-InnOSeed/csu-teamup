@@ -19,6 +19,7 @@ import (
 	assetstore "csu-teamup/internal/modules/asset/infrastructure"
 	"csu-teamup/internal/platform"
 	"csu-teamup/internal/platform/postgres"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/bwmarrin/snowflake"
 	"github.com/gin-gonic/gin"
@@ -33,6 +34,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run(log *slog.Logger) error {
 	configPath := flag.String("config", "config.yaml", "configuration file")
 	admin := flag.String("bootstrap-admin", "", "create initial administrator and exit")

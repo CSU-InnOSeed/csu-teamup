@@ -1,0 +1,22 @@
+# Local Compose test credentials.
+listen: ":8080"
+snowflake_node: 1
+origins:
+  - "http://localhost:5173"
+  - "http://localhost:5174"
+  - "http://127.0.0.1:5173"
+  - "http://127.0.0.1:5174"
+postgres_dsn: "postgres://teamup:teamup-local-db@postgres:5432/teamup?sslmode=disable"
+redis_url: "redis://redis:6379/0"
+jwt_secret: "teamup-local-test-jwt-secret-do-not-deploy"
+data_key: "dGVhbXVwLWxvY2FsLXRlc3QtZGF0YS1rZXktMDAwMDE="
+sms:
+  token: "teamup-local-sms"
+  url: "http://sms:8091/send"
+s3:
+  access_key: "teamup-local"
+  secret_key: "teamup-local-s3-secret"
+  url: "http://storage:8333"
+  bucket: "teamup-private"
+  region: "us-east-1"
+  path_style: true

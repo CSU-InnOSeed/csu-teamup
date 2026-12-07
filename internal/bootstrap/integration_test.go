@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"image"
 	"image/png"
@@ -13,7 +14,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -32,10 +32,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+var testConfig = flag.String("teamup.test-config", "", "YAML configuration for disposable integration services")
+
 func TestStudentAndAdminJourney(t *testing.T) {
-	dsn, redisURL := os.Getenv("TEAMUP_TEST_DSN"), os.Getenv("TEAMUP_TEST_REDIS")
-	if dsn == "" || redisURL == "" {
-		t.Skip("set TEAMUP_TEST_DSN and TEAMUP_TEST_REDIS to dedicated disposable services")
+	if *testConfig == "" {
+		t.Skip("pass -teamup.test-config with disposable PostgreSQL and Redis connections")
+	}
+	cfg, err := platform.LoadConfig(*testConfig, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Redis == "" {
+		t.Fatal("test configuration requires redis_url")
 	}
 
 	// Simulate the external HTTP dependencies, with real PostgreSQL and Redis.
@@ -88,7 +96,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	defer providers.Close()
 
 	ctx := t.Context()
-	db, err := postgres.OpenPostgres(dsn)
+	db, err := postgres.OpenPostgres(cfg.Postgres)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +110,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cache, err := platform.OpenRedis(redisURL)
+	cache, err := platform.OpenRedis(cfg.Redis)
 	if err != nil {
 		t.Fatal(err)
 	}

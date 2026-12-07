@@ -21,9 +21,11 @@ for ((attempt=0;attempt<50;attempt++)); do
   [[ ! -S "$state/redis.sock" ]] || break
   sleep 0.1
 done
-export TEAMUP_TEST_DSN="host=$state user=teamup dbname=teamup sslmode=disable"
-export TEAMUP_TEST_REDIS="unix://$state/redis.sock"
-go test -race -count=1 -v ./...
+cat > "$state/config.yaml" <<EOF
+postgres_dsn: "host=$state user=teamup dbname=teamup sslmode=disable"
+redis_url: "unix://$state/redis.sock"
+EOF
+go test -race -count=1 -v ./internal/bootstrap -args -teamup.test-config "$state/config.yaml"
 
 "$pg/pg_dump" -h "$state" -U teamup -Fc teamup -f "$state/teamup.dump"
 "$pg/createdb" -h "$state" -U teamup teamup_restore

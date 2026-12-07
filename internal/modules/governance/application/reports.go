@@ -86,9 +86,9 @@ func (s *Service) Report(ctx context.Context, user shared.ID, in ReportInput) (d
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		t := shared.Now().In(shared.Beijing)
+		t := shared.Now().In(shared.Shanghai())
 		y, m, d := t.Date()
-		start := time.Date(y, m, d, 0, 0, 0, 0, shared.Beijing)
+		start := time.Date(y, m, d, 0, 0, 0, 0, shared.Shanghai())
 		var count int64
 		if err := tx.Model(&domain.Report{}).Where("user_id=? AND created_at>=?", user, start).Count(&count).Error; err != nil {
 			return err
