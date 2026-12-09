@@ -71,7 +71,7 @@ func run(log *slog.Logger) error {
 	}
 	deps := bootstrap.Dependencies{DB: db, Node: node, Secret: []byte(cfg.JWTSecret), DataKey: cfg.DataKey, SingleLogin: cfg.SingleLogin}
 	if *admin != "" {
-		fmt.Fprint(os.Stderr, "Initial administrator password: ")
+		fmt.Fprint(os.Stderr, "Initial administrator password(12-72 letters): ")
 		password, err := term.ReadPassword(int(os.Stdin.Fd()))
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
