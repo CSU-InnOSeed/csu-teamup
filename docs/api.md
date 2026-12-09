@@ -50,7 +50,17 @@
 | POST `/auth/account-appeals`、`/auth/account-appeals/:id/status` | 禁用账号用 `appeal` 用途的手机号证明提交和查看自己的申诉；创建时须传 `message`，每次请求消费一份证明 |
 | POST `/events/batch` | `events` 最多 20 条，每条为 `id`（UUID）、`type`、`reference_id`、`channel?`。支持 discovery_view、recruitment_view、notification_opened、contact_opened、contact_copied |
 
-加入、审批、转让等写操作支持 `Idempotency-Key`。相同操作、对象、用户和键若对应不同请求体会返回 409。响应超时后以原请求体和原键重试，也可先查我的申请或成员状态。浏览时 `scope=school|city|all` 只决定筛选，经认证用户省略时默认本校，未认证默认公开全部。另支持 `school_id, campus_id, city_id, category, q, location_type, join_mode, time=today|week|recurring, include_full=true`，取返回的 `next_cursor` 翻页。
+加入、审批、转让等写操作支持 `Idempotency-Key`。相同操作、对象、用户和键若对应不同请求体会返回 409。响应超时后以原请求体和原键重试，也可先查我的申请或成员状态。
+
+### 发现页定位与筛选
+
+1. 首次进入发现页时，在 HTTPS 页面调用 `navigator.geolocation.getCurrentPosition()` 并设置超时。浏览器会根据用户现有的授权状态决定是否弹出定位权限提示。
+2. 定位成功后，通过地图服务将经纬度转换为城市名称，并与 `GET /api/v1/cities` 的城市字典匹配。匹配成功时请求 `GET /api/v1/recruitments?scope=all&preferred_city_id=<城市 ID>`。同城招募优先，其余可见招募随后显示，每组按发布时间和 ID 倒序。发现接口只接收城市 ID。
+3. 用户拒绝定位、定位不可用或未能匹配城市时，请求 `GET /api/v1/recruitments?scope=all`，按发布时间和 ID 倒序展示全部可见招募。省略 `scope` 时也默认全部。翻页时保留原来的筛选及 `preferred_city_id`，并传 `next_cursor` 对应的 `cursor`。位置或筛选改变时从第一页请求。
+
+`scope=school|city|all` 决定地域筛选。切换到「本市」时传 `scope=city&city_id=<城市 ID>`，其中 `city_id` 用于筛选，`preferred_city_id` 用于排序。「本校」默认使用有效校园认证的学校。游客和未认证用户仅可浏览 `PUBLIC` 招募，`SCHOOL` 招募需要有效的同校认证，`CITY` 招募需要有效的同市校园认证。地域筛选和定位排序沿用这些权限。
+
+其他筛选参数包括 `school_id, campus_id, city_id, category, q, location_type, join_mode, time=today|week|recurring, include_full=true`。
 
 发布示例，适用于 `POST /api/v1/recruitments`。具体时段改用 `FIXED` 与 `start_at, end_at`，周期活动使用 `RECURRING`、`time_note` 和可选首次 `start_at`。范围为 `SCHOOL/CITY/PUBLIC`，加入方式为 `APPLICATION/DIRECT`。联系类型含 `WECHAT, QQ, QQ_GROUP, WECHAT_QR, QQ_QR`；二维码用 `asset_id` 替代 `value`。费用类别为 `FREE, AA, OTHER`，后两种须填 `fee_note`。
 

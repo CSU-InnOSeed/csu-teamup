@@ -32,5 +32,5 @@ go test -race -count=1 -v ./internal/bootstrap -args -teamup.test-config "$state
 "$pg/pg_restore" -h "$state" -U teamup --exit-on-error -d teamup_restore "$state/teamup.dump"
 restored="$("$pg/psql" -h "$state" -U teamup -d teamup_restore -At -c \
   "SELECT count(*) FROM recruitments r WHERE (SELECT count(*) FROM memberships m WHERE m.recruitment_id=r.id AND m.left_at IS NULL AND m.role='OWNER' AND m.user_id=r.owner_id)=1")"
-[[ "$restored" == "2" ]]
+[[ "$restored" == "3" ]]
 echo "PostgreSQL backup and restore verified"

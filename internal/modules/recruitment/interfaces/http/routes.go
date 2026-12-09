@@ -189,7 +189,7 @@ func registerCommands(r *gin.RouterGroup, s *app.Service) {
 }
 
 func browse(c *gin.Context) (app.Browse, bool) {
-	for _, field := range []string{"school_id", "city_id", "campus_id", "cursor"} {
+	for _, field := range []string{"school_id", "city_id", "preferred_city_id", "campus_id", "cursor"} {
 		if c.Query(field) != "" && transport.IDQuery(c, field) == 0 {
 			transport.Fail(c, shared.ErrInvalid)
 			return app.Browse{}, false
@@ -198,7 +198,7 @@ func browse(c *gin.Context) (app.Browse, bool) {
 	limit, _ := transport.Page(c)
 	return app.Browse{User: transport.Actor(c), School: transport.IDQuery(c, "school_id"), City: transport.IDQuery(c, "city_id"), Campus: transport.IDQuery(c, "campus_id"), Cursor: transport.IDQuery(c, "cursor"),
 		Scope: c.Query("scope"), Category: c.Query("category"), Keyword: c.Query("q"), Location: c.Query("location_type"), Mode: c.Query("join_mode"),
-		Time: c.Query("time"), IncludeFull: c.Query("include_full") == "true", Limit: limit}, true
+		PreferredCity: transport.IDQuery(c, "preferred_city_id"), Time: c.Query("time"), IncludeFull: c.Query("include_full") == "true", Limit: limit}, true
 }
 
 func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Middleware) {

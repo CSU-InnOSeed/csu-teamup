@@ -190,9 +190,12 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	for _, role := range []string{"VERIFIER", "MODERATOR", "USER_ADMIN"} {
 		check(hit("PUT", fmt.Sprintf("%s/admins/%d/roles/%s", admin, root.ID, role), ops, "", nil), 204)
 	}
-	city := object(hit("POST", admin+"/cities", ops, "", map[string]any{"name": "测试市", "enabled": true}), 201)["id"]
-	school := object(hit("POST", admin+"/schools", ops, "", map[string]any{"name": "测试学校", "enabled": true}), 201)["id"]
-	campus := object(hit("POST", admin+"/campuses", ops, "", map[string]any{"name": "测试校区", "school_id": school, "city_id": city, "enabled": true}), 201)["id"]
+	city := object(hit("POST", admin+"/cities", ops, "", map[string]any{"name": "测试市", "enabled": true}), 201)["id"].(string)
+	school := object(hit("POST", admin+"/schools", ops, "", map[string]any{"name": "测试学校", "enabled": true}), 201)["id"].(string)
+	campus := object(hit("POST", admin+"/campuses", ops, "", map[string]any{"name": "测试校区", "school_id": school, "city_id": city, "enabled": true}), 201)["id"].(string)
+	otherCity := object(hit("POST", admin+"/cities", ops, "", map[string]any{"name": "外地市", "enabled": true}), 201)["id"].(string)
+	otherSchool := object(hit("POST", admin+"/schools", ops, "", map[string]any{"name": "外地学校", "enabled": true}), 201)["id"].(string)
+	otherCampus := object(hit("POST", admin+"/campuses", ops, "", map[string]any{"name": "外地校区", "school_id": otherSchool, "city_id": otherCity, "enabled": true}), 201)["id"].(string)
 
 	check(hit("POST", student+"/auth/sms-challenges", "", "", map[string]any{"phone": "13800000099", "purpose": "login"}), 503)
 	mu.Lock()
@@ -240,10 +243,10 @@ func TestStudentAndAdminJourney(t *testing.T) {
 		router.ServeHTTP(w, r)
 		return object(w, 201)["id"].(string)
 	}
-	approve := func(token, studentNo string, allowed bool) {
+	approve := func(token, studentNo, schoolID, campusID string, allowed bool) {
 		image := upload(token, "VERIFICATION")
 		verification := object(hit("POST", student+"/verification-requests", token, "", map[string]any{
-			"school_id": school, "campus_id": campus, "name": "测试同学", "student_no": studentNo, "consent_version": "test", "asset_ids": []string{image},
+			"school_id": schoolID, "campus_id": campusID, "name": "测试同学", "student_no": studentNo, "consent_version": "test", "asset_ids": []string{image},
 		}), 201)
 		if !allowed {
 			check(hit("POST", admin+"/verification-requests/"+verification["id"].(string)+"/approve", ops, "", map[string]any{"version": 1}), 409)
@@ -264,16 +267,18 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	first := firstAuth["access_token"].(string)
 	second := login(3)["access_token"].(string)
 	unverified := login(4)["access_token"].(string)
+	otherOwner := login(5)["access_token"].(string)
 	check(hit("GET", admin+"/overview", owner, "", nil), 401)
 	draft := object(hit("POST", student+"/me/drafts", unverified, "", map[string]any{"payload": map[string]any{"title": "先保存草稿"}}), 201)
 	draftPath := student + "/me/drafts/" + draft["id"].(string)
 	check(hit("PATCH", draftPath, owner, "", map[string]any{"version": 1, "payload": map[string]any{"title": "另一账号"}}), 404)
 	check(hit("PATCH", draftPath, unverified, "", map[string]any{"version": 1, "payload": map[string]any{"title": "修改草稿"}}), 200)
 	check(hit("PATCH", draftPath, unverified, "", map[string]any{"version": 1, "payload": map[string]any{"title": "已过时修改"}}), 409)
-	approve(owner, "000002", true)
-	approve(first, "000003", true)
-	approve(second, "000004", true)
-	approve(unverified, "000002", false)
+	approve(owner, "000002", school, campus, true)
+	approve(first, "000003", school, campus, true)
+	approve(second, "000004", school, campus, true)
+	approve(unverified, "000002", school, campus, false)
+	approve(otherOwner, "000005", otherSchool, otherCampus, true)
 	qr := upload(owner, "CONTACT")
 	publish := map[string]any{
 		"category": "SPORT", "title": "周末球场约球", "description": "周末到学校运动场一起踢足球。",
@@ -296,7 +301,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	check(hit("GET", recruitment, unverified, "", nil), 404)
 	check(hit("GET", recruitment, first, "", nil), 200)
 	check(hit("GET", student+"/assets/"+qr+"/content", first, "", nil), 404)
-	feed := object(hit("GET", student+"/recruitments?scope=all&school_id="+school.(string), "", "", nil), 200)
+	feed := object(hit("GET", student+"/recruitments?scope=all&school_id="+school, "", "", nil), 200)
 	if len(feed["items"].([]any)) != 0 {
 		t.Fatal("scope filter conferred access")
 	}
@@ -336,7 +341,43 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	publish["join_mode"] = "APPLICATION"
 	publish["visibility"] = "PUBLIC"
 	publish["contacts"] = []any{map[string]any{"type": "QQ_GROUP", "value": "123456"}}
-	recruitment = student + "/recruitments/" + object(hit("POST", student+"/recruitments", owner, "publish-application", publish), 201)["id"].(string)
+	publicID := object(hit("POST", student+"/recruitments", owner, "publish-application", publish), 201)["id"].(string)
+	otherID := object(hit("POST", student+"/recruitments", otherOwner, "publish-other-city", publish), 201)["id"].(string)
+	recruitment = student + "/recruitments/" + publicID
+	feedPath := student + "/recruitments"
+	assertFeed := func(page map[string]any, want ...string) {
+		t.Helper()
+		got := make([]string, 0)
+		for _, item := range page["items"].([]any) {
+			got = append(got, item.(map[string]any)["id"].(string))
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("feed IDs = %v, want %v", got, want)
+		}
+	}
+	preferred := feedPath + "?preferred_city_id=" + city
+	assertFeed(object(hit("GET", feedPath, first, "", nil), 200), otherID, publicID, id)
+	assertFeed(object(hit("GET", feedPath+"?scope=school", first, "", nil), 200), publicID, id)
+	assertFeed(object(hit("GET", preferred, "", "", nil), 200), publicID, otherID)
+	assertFeed(object(hit("GET", preferred, unverified, "", nil), 200), publicID, otherID)
+	assertFeed(object(hit("GET", preferred, otherOwner, "", nil), 200), publicID, otherID)
+	check(hit("GET", feedPath+"?preferred_city_id=invalid", "", "", nil), 422)
+	pagePath := preferred + "&limit=1"
+	page := object(hit("GET", pagePath, first, "", nil), 200)
+	assertFeed(page, publicID)
+	if page["next_cursor"] != publicID {
+		t.Fatalf("first page next cursor = %v, want %s", page["next_cursor"], publicID)
+	}
+	page = object(hit("GET", pagePath+"&cursor="+publicID, first, "", nil), 200)
+	assertFeed(page, id)
+	if page["next_cursor"] != id {
+		t.Fatalf("second page next cursor = %v, want %s", page["next_cursor"], id)
+	}
+	page = object(hit("GET", pagePath+"&cursor="+id, first, "", nil), 200)
+	assertFeed(page, otherID)
+	if page["next_cursor"] != nil {
+		t.Fatalf("last feed page returned another cursor: %v", page["next_cursor"])
+	}
 	check(hit("GET", recruitment, "", "", nil), 200)
 	application := object(hit("POST", recruitment+"/applications", first, "application", map[string]any{"version": 1, "message": "我周末有空"}), 201)
 	applyPath := student + "/applications/" + application["id"].(string)

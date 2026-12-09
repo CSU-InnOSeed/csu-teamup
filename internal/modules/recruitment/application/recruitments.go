@@ -15,6 +15,7 @@ import (
 	storage "csu-teamup/internal/platform/postgres"
 	"csu-teamup/internal/shared"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type RecruitInput struct {
@@ -146,10 +147,10 @@ func (r *Service) ContactAccess(tx *gorm.DB, user, id shared.ID) (domain.Recruit
 }
 
 type Browse struct {
-	User, School, Campus, City, Cursor             shared.ID
-	Scope, Category, Keyword, Location, Mode, Time string
-	IncludeFull                                    bool
-	Limit                                          int
+	User, School, Campus, City, PreferredCity, Cursor shared.ID
+	Scope, Category, Keyword, Location, Mode, Time    string
+	IncludeFull                                       bool
+	Limit                                             int
 }
 
 type Feed struct {
@@ -168,9 +169,6 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 		Where("EXISTS (SELECT 1 FROM identities owner_identity JOIN users ON users.id=owner_identity.user_id WHERE owner_identity.user_id=recruitments.owner_id AND owner_identity.revoked_at IS NULL AND owner_identity.valid_until>? AND users.status='ACTIVE')", t)
 	if i.Valid(t) {
 		q = q.Where("(visibility='PUBLIC' OR (visibility='SCHOOL' AND school_id=?) OR (visibility='CITY' AND city_id=?))", i.SchoolID, i.CityID)
-		if p.Scope == "" {
-			p.Scope = "school"
-		}
 	} else {
 		q = q.Where("visibility='PUBLIC'")
 	}
@@ -226,8 +224,20 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 	default:
 		return Feed{}, shared.ErrInvalid
 	}
-	if p.Cursor != 0 {
-		q = q.Where("(created_at,id) < (SELECT created_at,id FROM recruitments WHERE id=?)", p.Cursor)
+	if p.PreferredCity != 0 {
+		const cityRank = "CASE WHEN city_id=? THEN 1 ELSE 0 END"
+		if p.Cursor != 0 {
+			q = q.Where("("+cityRank+",created_at,id) < (SELECT "+cityRank+",created_at,id FROM recruitments WHERE id=?)",
+				p.PreferredCity, p.PreferredCity, p.Cursor)
+		}
+		q = q.Clauses(clause.OrderBy{Expression: clause.Expr{
+			SQL: cityRank + " DESC,created_at DESC,id DESC", Vars: []any{p.PreferredCity},
+		}})
+	} else {
+		q = q.Order("created_at DESC,id DESC")
+		if p.Cursor != 0 {
+			q = q.Where("(created_at,id) < (SELECT created_at,id FROM recruitments WHERE id=?)", p.Cursor)
+		}
 	}
 	limit := p.Limit
 	if limit < 1 {
@@ -235,7 +245,7 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 	}
 	limit = min(limit, 50)
 	var rows []domain.Recruitment
-	if err := q.Order("created_at DESC,id DESC").Limit(limit + 1).Find(&rows).Error; err != nil {
+	if err := q.Limit(limit + 1).Find(&rows).Error; err != nil {
 		return Feed{}, err
 	}
 	result := Feed{Items: make([]RecruitmentView, 0, len(rows))}
