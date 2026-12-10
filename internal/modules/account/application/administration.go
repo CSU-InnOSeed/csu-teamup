@@ -237,7 +237,7 @@ func (s *Service) completeDeletion(tx *gorm.DB, u domain.User) error {
 			return err
 		}
 	}
-	return tx.Model(&u).Updates(map[string]any{"status": "DELETED", "email": nil, "phone": nil, "nickname": "已注销用户", "avatar_id": 0, "bio": "", "interests": nil, "skills": nil, "agreement": "", "reason": ""}).Error
+	return tx.Model(&u).Updates(map[string]any{"status": "DELETED", "email": nil, "phone": nil, "username": nil, "password_hash": nil, "nickname": "已注销用户", "avatar_id": 0, "bio": "", "interests": nil, "skills": nil, "agreement": "", "reason": ""}).Error
 }
 
 type AdminUserView struct {
@@ -248,7 +248,7 @@ type AdminUserView struct {
 func (s *Service) AdminUsers(ctx context.Context, status string, limit, offset int) ([]AdminUserView, error) {
 	q := s.DB.WithContext(ctx).Model(&domain.User{}).Select(`users.id, CASE WHEN email IS NOT NULL THEN LEFT(email,2)||'***'||SUBSTRING(email FROM POSITION('@' IN email)) END email,
 	  CASE WHEN phone IS NOT NULL THEN LEFT(phone,6)||'****'||RIGHT(phone,4) END phone,
-	  users.nickname,users.status,users.created_at,users.deletion_requested_at,
+	  users.username,users.nickname,users.status,users.created_at,users.deletion_requested_at,
 	  EXISTS(SELECT 1 FROM identities i WHERE i.user_id=users.id AND i.revoked_at IS NULL AND i.valid_until > NOW()) verified`)
 	if status != "" {
 		q = q.Where("users.status=?", status)

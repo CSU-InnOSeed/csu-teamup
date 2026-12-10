@@ -10,6 +10,8 @@ type User struct {
 	ID                  shared.ID  `json:"id,string" gorm:"primaryKey;autoIncrement:false"`
 	Email               *string    `json:"email,omitempty" gorm:"uniqueIndex"`
 	Phone               *string    `json:"phone,omitempty" gorm:"uniqueIndex"`
+	Username            *string    `json:"username,omitempty"`
+	PasswordHash        []byte     `json:"-"`
 	Nickname            string     `json:"nickname"`
 	AvatarID            shared.ID  `json:"avatar_id,string,omitempty"`
 	Bio                 string     `json:"bio"`

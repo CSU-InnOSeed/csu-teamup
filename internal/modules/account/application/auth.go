@@ -39,6 +39,17 @@ type tokenClaims struct {
 
 const accessTTL = 15 * time.Minute
 
+var (
+	invalidCredentials = shared.Problem(401, "invalid_credentials")
+	dummyPasswordHash  = func() []byte {
+		hash, err := bcrypt.GenerateFromPassword([]byte("teamup-invalid-password"), bcrypt.DefaultCost)
+		if err != nil {
+			panic(err)
+		}
+		return hash
+	}()
+)
+
 const renewSession = `
 if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
 local current = redis.call('GET', KEYS[1])
@@ -174,6 +185,24 @@ type EmailInput struct {
 	Purpose string `json:"purpose"`
 }
 
+type RegisterInput struct {
+	domain.EmailProof
+	Username  string `json:"username"`
+	Password  string `json:"password"`
+	Agreement string `json:"agreement_version"`
+	ReturnTo  string `json:"return_to"`
+}
+
+type LoginInput struct {
+	Account  string `json:"account"`
+	Password string `json:"password"`
+	ReturnTo string `json:"return_to"`
+}
+
+type UsernameAvailability struct {
+	Available bool `json:"available"`
+}
+
 type Challenge struct {
 	ID          string `json:"challenge_id"`
 	ExpiresIn   int    `json:"expires_in"`
@@ -256,7 +285,7 @@ func (s *Service) SendSMS(ctx context.Context, user shared.ID, input SMSInput) (
 	}
 	purpose := input.Purpose
 	switch purpose {
-	case "login", "appeal":
+	case "appeal":
 		user = 0
 	case "bind":
 		if user == 0 {
@@ -322,7 +351,23 @@ func (s *Service) SendEmail(ctx context.Context, user shared.ID, input EmailInpu
 		return Challenge{}, err
 	}
 	switch input.Purpose {
-	case "login", "appeal":
+	case "register":
+		if user != 0 {
+			return Challenge{}, shared.ErrInvalid
+		}
+		var u domain.User
+		err := s.DB.WithContext(ctx).Take(&u, "email = ?", email).Error
+		if err == nil {
+			if len(u.PasswordHash) > 0 {
+				return Challenge{}, shared.Problem(409, "email_already_registered")
+			}
+			if u.Status != "ACTIVE" {
+				return Challenge{}, shared.Problem(403, "account_restricted")
+			}
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return Challenge{}, err
+		}
+	case "appeal":
 		user = 0
 	case "bind":
 		if user == 0 {
@@ -382,86 +427,170 @@ func (s *Service) ConsumeEmail(ctx context.Context, user shared.ID, p domain.Ema
 	return email, s.consumeChallenge(ctx, key, p.Challenge, digest, "invalid_email_code")
 }
 
-func (s *Service) SMSLogin(ctx context.Context, p domain.Proof, agreement, returnTo string) (Tokens, error) {
-	if agreement == "" || len(agreement) > 100 {
+func validateReturnTo(returnTo string) error {
+	if returnTo == "" {
+		return nil
+	}
+	u, err := url.ParseRequestURI(returnTo)
+	if err != nil || u.IsAbs() || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") || strings.Contains(u.Path, "\\") {
+		return shared.ErrInvalid
+	}
+	return nil
+}
+
+func usernameExists(tx *gorm.DB, username string, exclude shared.ID) (bool, error) {
+	q := tx.Model(&domain.User{}).Where("LOWER(username) = LOWER(?)", username)
+	if exclude != 0 {
+		q = q.Where("id <> ?", exclude)
+	}
+	var count int64
+	if err := q.Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// Register verifies the email challenge and either upgrades an account created
+// before password registration, or creates a new student account. Usernames
+// are unique regardless of letter case.
+func (s *Service) Register(ctx context.Context, in RegisterInput) (Tokens, error) {
+	agreement := strings.TrimSpace(in.Agreement)
+	if !shared.ValidLength(agreement, 1, 100) {
 		return Tokens{}, shared.ErrInvalid
 	}
-	if returnTo != "" {
-		u, err := url.ParseRequestURI(returnTo)
-		if err != nil || u.IsAbs() || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") || strings.Contains(u.Path, "\\") {
-			return Tokens{}, shared.ErrInvalid
-		}
+	if err := validateReturnTo(in.ReturnTo); err != nil {
+		return Tokens{}, err
 	}
-	phone, err := s.ConsumeSMS(ctx, 0, p, "login")
+	username, err := domain.NormalizeUsername(in.Username)
+	if err != nil {
+		return Tokens{}, err
+	}
+	hash, err := StudentPasswordHash(in.Password)
+	if err != nil {
+		return Tokens{}, err
+	}
+	email, err := s.ConsumeEmail(ctx, 0, in.EmailProof, "register")
 	if err != nil {
 		return Tokens{}, err
 	}
 	var u domain.User
 	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		id := s.ID()
-		candidate := domain.User{ID: id, Phone: &phone, Nickname: "同学" + shared.Number(id%100000000), Status: "ACTIVE", AuthVersion: 1, Agreement: agreement}
-		insert := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "phone"}}, DoNothing: true}).Create(&candidate)
-		if insert.Error != nil {
-			return insert.Error
-		}
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&u, "phone = ?", phone).Error; err != nil {
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&u, "email = ?", email).Error
+		switch {
+		case err == nil:
+			if len(u.PasswordHash) > 0 {
+				return shared.Problem(409, "email_already_registered")
+			}
+			if u.Status != "ACTIVE" {
+				return shared.Problem(403, "account_restricted")
+			}
+			if taken, err := usernameExists(tx, username, u.ID); err != nil {
+				return err
+			} else if taken {
+				return shared.Problem(409, "username_unavailable")
+			}
+			u.Username = &username
+			u.PasswordHash = hash
+			u.Agreement = agreement
+			u.AuthVersion++
+			return tx.Model(&u).Updates(map[string]any{
+				"username": username, "password_hash": hash, "agreement": agreement, "auth_version": u.AuthVersion,
+			}).Error
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			if taken, err := usernameExists(tx, username, 0); err != nil {
+				return err
+			} else if taken {
+				return shared.Problem(409, "username_unavailable")
+			}
+			id := s.ID()
+			u = domain.User{ID: id, Email: &email, Username: &username, PasswordHash: hash, Nickname: username,
+				Status: "ACTIVE", AuthVersion: 1, Agreement: agreement}
+			return tx.Create(&u).Error
+		default:
 			return err
 		}
-		if u.Status != "ACTIVE" {
-			return shared.Problem(403, "account_restricted")
-		}
-		if s.SingleLogin && insert.RowsAffected == 0 {
-			u.AuthVersion++
-		}
-		return tx.Model(&u).Updates(map[string]any{"auth_version": u.AuthVersion, "agreement": agreement}).Error
 	})
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return Tokens{}, shared.Problem(409, "username_unavailable")
+	}
 	if err != nil {
 		return Tokens{}, err
 	}
 	t, err := s.newTokens(ctx, domain.Principal{ID: u.ID, Realm: "student", Family: rand.Text(), Version: u.AuthVersion}, shared.Now().Add(30*24*time.Hour), "")
-	t.ReturnTo = returnTo
+	t.ReturnTo = in.ReturnTo
 	return t, err
 }
 
-func (s *Service) EmailLogin(ctx context.Context, p domain.EmailProof, agreement, returnTo string) (Tokens, error) {
-	if agreement == "" || len(agreement) > 100 {
-		return Tokens{}, shared.ErrInvalid
-	}
-	if returnTo != "" {
-		u, err := url.ParseRequestURI(returnTo)
-		if err != nil || u.IsAbs() || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") || strings.Contains(u.Path, "\\") {
-			return Tokens{}, shared.ErrInvalid
-		}
-	}
-	email, err := s.ConsumeEmail(ctx, 0, p, "login")
-	if err != nil {
+// Login accepts the username or email chosen at registration together with the
+// account password.
+func (s *Service) Login(ctx context.Context, in LoginInput) (Tokens, error) {
+	if err := validateReturnTo(in.ReturnTo); err != nil {
 		return Tokens{}, err
 	}
+	account := strings.TrimSpace(in.Account)
+	if account == "" || len(in.Password) == 0 || len(in.Password) > 72 {
+		return Tokens{}, invalidCredentials
+	}
+	db := s.DB.WithContext(ctx)
 	var u domain.User
-	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		id := s.ID()
-		candidate := domain.User{ID: id, Email: &email, Nickname: "同学" + shared.Number(id%100000000), Status: "ACTIVE", AuthVersion: 1, Agreement: agreement}
-		insert := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "email"}}, DoNothing: true}).Create(&candidate)
-		if insert.Error != nil {
-			return insert.Error
+	var err error
+	if strings.Contains(account, "@") {
+		email, normalizeErr := domain.NormalizeEmail(account)
+		if normalizeErr != nil {
+			return Tokens{}, invalidCredentials
 		}
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&u, "email = ?", email).Error; err != nil {
-			return err
+		err = db.Take(&u, "email = ?", email).Error
+	} else {
+		username, normalizeErr := domain.NormalizeUsername(account)
+		if normalizeErr != nil {
+			return Tokens{}, invalidCredentials
 		}
-		if u.Status != "ACTIVE" {
-			return shared.Problem(403, "account_restricted")
-		}
-		if s.SingleLogin && insert.RowsAffected == 0 {
-			u.AuthVersion++
-		}
-		return tx.Model(&u).Updates(map[string]any{"auth_version": u.AuthVersion, "agreement": agreement}).Error
-	})
+		err = db.Take(&u, "LOWER(username) = LOWER(?)", username).Error
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		// Spend the same bcrypt work as a real password check so unknown
+		// accounts cannot be identified by response time.
+		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(in.Password))
+		return Tokens{}, invalidCredentials
+	}
 	if err != nil {
 		return Tokens{}, err
+	}
+	if len(u.PasswordHash) == 0 || bcrypt.CompareHashAndPassword(u.PasswordHash, []byte(in.Password)) != nil {
+		return Tokens{}, invalidCredentials
+	}
+	if u.Status != "ACTIVE" {
+		return Tokens{}, shared.Problem(403, "account_restricted")
+	}
+	if s.SingleLogin {
+		err = db.Transaction(func(tx *gorm.DB) error {
+			if err := storage.Lock(tx, &u, u.ID); err != nil {
+				return err
+			}
+			u.AuthVersion++
+			return tx.Model(&u).Update("auth_version", u.AuthVersion).Error
+		})
+		if err != nil {
+			return Tokens{}, err
+		}
 	}
 	t, err := s.newTokens(ctx, domain.Principal{ID: u.ID, Realm: "student", Family: rand.Text(), Version: u.AuthVersion}, shared.Now().Add(30*24*time.Hour), "")
-	t.ReturnTo = returnTo
+	t.ReturnTo = in.ReturnTo
 	return t, err
+}
+
+// UsernameAvailable lets the registration form check a candidate name before
+// submitting. The uniqueness rule matches Register (case-insensitive).
+func (s *Service) UsernameAvailable(ctx context.Context, raw string) (UsernameAvailability, error) {
+	username, err := domain.NormalizeUsername(raw)
+	if err != nil {
+		return UsernameAvailability{}, err
+	}
+	taken, err := usernameExists(s.DB.WithContext(ctx), username, 0)
+	if err != nil {
+		return UsernameAvailability{}, err
+	}
+	return UsernameAvailability{Available: !taken}, nil
 }
 
 func (s *Service) AdminLogin(ctx context.Context, username, password string) (Tokens, error) {
@@ -484,6 +613,13 @@ func (s *Service) AdminLogin(ctx context.Context, username, password string) (To
 func PasswordHash(password string) ([]byte, error) {
 	if len(password) < 12 || len(password) > 72 {
 		return nil, shared.ErrInvalid
+	}
+	return bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+}
+
+func StudentPasswordHash(password string) ([]byte, error) {
+	if len(password) < 8 || len(password) > 72 {
+		return nil, shared.Problem(422, "invalid_password")
 	}
 	return bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 }

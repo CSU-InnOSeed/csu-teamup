@@ -16,35 +16,28 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 			transport.Respond(c, 201, func() (app.Challenge, error) { return s.SendSMS(transport.Context(c), transport.Actor(c), in) })
 		}
 	})
-	r.POST("/auth/sms-login", middleware.Rate("sms_login", 90), func(c *gin.Context) {
-		in, ok := transport.Body[struct {
-			domain.Proof
-			Agreement string `json:"agreement_version"`
-			ReturnTo  string `json:"return_to"`
-		}](c, false)
-		if ok {
-			transport.Respond(c, 200, func() (app.Tokens, error) {
-				return s.SMSLogin(transport.Context(c), in.Proof, in.Agreement, in.ReturnTo)
-			})
-		}
-	})
 	r.POST("/auth/email-challenges", middleware.Rate("email", 60), func(c *gin.Context) {
 		in, ok := transport.Body[app.EmailInput](c, false)
 		if ok {
 			transport.Respond(c, 201, func() (app.Challenge, error) { return s.SendEmail(transport.Context(c), transport.Actor(c), in) })
 		}
 	})
-	r.POST("/auth/email-login", middleware.Rate("email_login", 90), func(c *gin.Context) {
-		in, ok := transport.Body[struct {
-			domain.EmailProof
-			Agreement string `json:"agreement_version"`
-			ReturnTo  string `json:"return_to"`
-		}](c, false)
+	r.POST("/auth/register", middleware.Rate("register", 30), func(c *gin.Context) {
+		in, ok := transport.Body[app.RegisterInput](c, false)
 		if ok {
-			transport.Respond(c, 200, func() (app.Tokens, error) {
-				return s.EmailLogin(transport.Context(c), in.EmailProof, in.Agreement, in.ReturnTo)
-			})
+			transport.Respond(c, 200, func() (app.Tokens, error) { return s.Register(transport.Context(c), in) })
 		}
+	})
+	r.POST("/auth/login", middleware.Rate("login", 90), func(c *gin.Context) {
+		in, ok := transport.Body[app.LoginInput](c, false)
+		if ok {
+			transport.Respond(c, 200, func() (app.Tokens, error) { return s.Login(transport.Context(c), in) })
+		}
+	})
+	r.GET("/auth/username-availability", middleware.Rate("username_check", 300), func(c *gin.Context) {
+		transport.Respond(c, 200, func() (app.UsernameAvailability, error) {
+			return s.UsernameAvailable(transport.Context(c), c.Query("username"))
+		})
 	})
 	r.POST("/auth/refresh", func(c *gin.Context) {
 		in, ok := transport.Body[transport.RefreshInput](c, false)
@@ -109,24 +102,6 @@ func RegisterAdminAuth(r *gin.RouterGroup, s *app.Service, middleware transport.
 		in, ok := transport.Body[transport.PasswordInput](c, false)
 		if ok {
 			transport.Respond(c, 200, func() (app.Tokens, error) { return s.AdminLogin(transport.Context(c), in.Username, in.Password) })
-		}
-	})
-	r.POST("/auth/email-challenges", middleware.Rate("email", 60), func(c *gin.Context) {
-		in, ok := transport.Body[app.EmailInput](c, false)
-		if ok {
-			transport.Respond(c, 201, func() (app.Challenge, error) { return s.SendEmail(transport.Context(c), transport.Actor(c), in) })
-		}
-	})
-	r.POST("/auth/email-login", middleware.Rate("email_login", 90), func(c *gin.Context) {
-		in, ok := transport.Body[struct {
-			domain.EmailProof
-			Agreement string `json:"agreement_version"`
-			ReturnTo  string `json:"return_to"`
-		}](c, false)
-		if ok {
-			transport.Respond(c, 200, func() (app.Tokens, error) {
-				return s.EmailLogin(transport.Context(c), in.EmailProof, in.Agreement, in.ReturnTo)
-			})
 		}
 	})
 	r.POST("/auth/refresh", func(c *gin.Context) {

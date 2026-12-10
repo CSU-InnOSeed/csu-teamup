@@ -30,7 +30,7 @@ type Config struct {
 		From     string `yaml:"from" validate:"required,email"`
 		FromName string `yaml:"from_name"`
 		Host     string `yaml:"host" validate:"required_if=Mode smtp"`
-		Port     int    `yaml:"port" validate:"required_if=Mode smtp,min=1,max=65535"`
+		Port     int    `yaml:"port" validate:"min=0,max=65535"`
 		Username string `yaml:"username" validate:"required_if=Mode smtp"`
 		Password string `yaml:"password" validate:"required_if=Mode smtp"`
 		TLS      string `yaml:"tls" validate:"omitempty,oneof=ssl starttls none"`
@@ -70,6 +70,9 @@ func LoadConfig(path string, serve bool) (Config, error) {
 	}
 	if err := v.Struct(c); err != nil {
 		return c, err
+	}
+	if c.Mail.Mode == "smtp" && c.Mail.Port == 0 {
+		return c, fmt.Errorf("mail.port is required when mail.mode is smtp")
 	}
 	c.DataKey, err = base64.StdEncoding.DecodeString(c.DataKeyBase64)
 	if err != nil || len(c.DataKey) != 32 {

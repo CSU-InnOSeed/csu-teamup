@@ -4,7 +4,7 @@
 
 | 模块 | 业务范围 |
 | --- | --- |
-| `account` | 学生账号、个人资料、邮箱/短信验证码登录、手机号与邮箱绑定、令牌会话和管理员 RBAC |
+| `account` | 学生账号、邮箱验证注册、用户名/邮箱密码登录、个人资料、邮箱与手机号绑定、令牌会话和管理员 RBAC |
 | `campus` | 校园认证与复核、期满回收、学校与分类字典 |
 | `recruitment` | 发现、招募与草稿、申请加入、成员、负责人转让和联系方式 |
 | `asset` | 上传、附件绑定、受控文件读取和清理 |
@@ -24,7 +24,7 @@ docker compose up --build --wait
 curl -f http://127.0.0.1:8080/readyz
 ```
 
-后端默认通过本机 `127.0.0.1:8080` 访问。若端口已被占用，可在 `compose.yaml` 的 `teamup.ports` 中修改宿主机端口。测试学生邮箱登录时，Compose 配置使用 `mail.mode: log`，发码后运行 `docker compose logs --tail=30 teamup`，按 `challenge_id` 查找 `verification email` 日志中的验证码。测试手机号登录、换绑或绑定手机号时，运行 `docker compose logs --tail=20 sms` 查看短信网关日志。测试管理端时，首次启动后执行下列命令，按提示设置管理员密码。
+后端默认通过本机 `127.0.0.1:8080` 访问。若端口已被占用，可在 `compose.yaml` 的 `teamup.ports` 中修改宿主机端口。测试学生注册时，Compose 配置使用 `mail.mode: log`，请求注册验证码后运行 `docker compose logs --tail=30 teamup`，按 `challenge_id` 查找 `verification email` 日志中的验证码。注册时设置用户名和密码，之后使用用户名或邮箱加密码登录。测试换绑或绑定手机号时，运行 `docker compose logs --tail=20 sms` 查看短信网关日志。测试管理端时，首次启动后执行下列命令，按提示设置管理员密码。
 
 ```bash
 docker compose exec teamup /usr/local/bin/teamup -config /app/config.yaml -bootstrap-admin admin
@@ -58,7 +58,7 @@ go run ./cmd/teamup
 
 ## 依赖接入
 
-**邮箱**通过 `mail` 配置发送登录验证码。生产环境使用 `mode: smtp`，填写 `host`、`port`、`username`、`password`、`from`；465 端口默认隐式 TLS，587 端口默认 STARTTLS，也可用 `tls: ssl|starttls|none` 显式指定。仅在本机开发时可使用 `mode: log`，验证码会写入服务日志，禁止用于生产。
+**邮箱**通过 `mail` 配置发送注册验证、绑定换绑和账号安全验证码。生产环境使用 `mode: smtp`，填写 `host`、`port`、`username`、`password`、`from`；465 端口默认隐式 TLS，587 端口默认 STARTTLS，也可用 `tls: ssl|starttls|none` 显式指定。仅在本机开发时可使用 `mode: log`，验证码会写入服务日志，禁止用于生产。
 
 **短信**通过 `sms.url` 指定服务端 HTTP 网关，可直接接入符合此契约的自有网关。使用 HTTPS 和 Bearer 凭据。网关收到请求并成功提交给短信供应商后返回 2xx，失败返回非 2xx。建议网关以 `challenge_id` 去重，并确保日志不收集验证码。当前项目仓库未提供运营短信供应商或模板，因此需部署接收该契约的适配端后发送真实短信。
 

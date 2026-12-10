@@ -211,32 +211,21 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	otherSchool := object(hit("POST", admin+"/schools", ops, "", map[string]any{"name": "外地学校", "enabled": true}), 201)["id"].(string)
 	otherCampus := object(hit("POST", admin+"/campuses", ops, "", map[string]any{"name": "外地校区", "school_id": otherSchool, "city_id": otherCity, "enabled": true}), 201)["id"].(string)
 
-	check(hit("POST", student+"/auth/sms-challenges", "", "", map[string]any{"phone": "13800000099", "purpose": "login"}), 503)
+	check(hit("POST", student+"/auth/sms-challenges", "", "", map[string]any{"phone": "13800000099", "purpose": "appeal"}), 503)
 	mu.Lock()
 	var failedID, failedCode string
 	for id, code := range proofs {
 		failedID, failedCode = id, code
 	}
 	mu.Unlock()
-	check(hit("POST", student+"/auth/sms-login", "", "", map[string]any{
-		"phone": "13800000099", "challenge_id": failedID, "code": failedCode, "agreement_version": "test",
+	check(hit("POST", student+"/auth/account-appeals", "", "", map[string]any{
+		"phone": "13800000099", "challenge_id": failedID, "code": failedCode, "message": "账号被误禁用，请协助恢复使用",
 	}), 422)
+	// Code-only login was replaced by username/email plus password.
+	check(hit("POST", student+"/auth/sms-login", "", "", map[string]any{}), 404)
+	check(hit("POST", student+"/auth/email-login", "", "", map[string]any{}), 404)
+	check(hit("POST", student+"/auth/email-challenges", "", "", map[string]any{"email": "nobody@example.com", "purpose": "login"}), 422)
 
-	login := func(number int) map[string]any {
-		phone := fmt.Sprintf("1380000%04d", number)
-		sent := object(hit("POST", student+"/auth/sms-challenges", "", "", map[string]any{"phone": phone, "purpose": "login"}), 201)
-		if _, ok := sent["code"]; ok {
-			t.Fatal("verification code included in response")
-		}
-		id := sent["challenge_id"].(string)
-		mu.Lock()
-		code := proofs[id]
-		mu.Unlock()
-		input := map[string]any{"phone": phone, "challenge_id": id, "code": code, "agreement_version": "test"}
-		v := object(hit("POST", student+"/auth/sms-login", "", "", input), 200)
-		check(hit("POST", student+"/auth/sms-login", "", "", input), 422)
-		return v
-	}
 	clearMailCooldown := func(address string) {
 		t.Helper()
 		prefix := "teamup:mail:{" + (security.Cipher{Key: bytes.Repeat([]byte{2}, 32)}).Digest(address) + "}:"
@@ -244,28 +233,59 @@ func TestStudentAndAdminJourney(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	sendMailCode := func(address, purpose string) (string, string) {
+		t.Helper()
+		sent := object(hit("POST", student+"/auth/email-challenges", "", "", map[string]any{"email": address, "purpose": purpose}), 201)
+		if _, ok := sent["code"]; ok {
+			t.Fatal("email verification code included in response")
+		}
+		mu.Lock()
+		code := proofs[sent["challenge_id"].(string)]
+		mu.Unlock()
+		return sent["challenge_id"].(string), code
+	}
+	const studentPassword = "integration-student-secret"
+	register := func(email, username string) map[string]any {
+		t.Helper()
+		id, code := sendMailCode(email, "register")
+		body := map[string]any{"email": email, "challenge_id": id, "code": code, "username": username,
+			"password": studentPassword, "agreement_version": "test"}
+		v := object(hit("POST", student+"/auth/register", "", "", body), 200)
+		check(hit("POST", student+"/auth/register", "", "", body), 422)
+		return v
+	}
+	login := func(number int) map[string]any {
+		username := fmt.Sprintf("student%d", number)
+		register(fmt.Sprintf("%s@example.com", username), username)
+		return object(hit("POST", student+"/auth/login", "", "", map[string]any{"account": username, "password": studentPassword}), 200)
+	}
 
 	mailAddress := "student@example.com"
-	sentMail := object(hit("POST", student+"/auth/email-challenges", "", "", map[string]any{"email": mailAddress, "purpose": "login"}), 201)
-	if _, ok := sentMail["code"]; ok {
-		t.Fatal("email verification code included in response")
-	}
-	mu.Lock()
-	mailCode := proofs[sentMail["challenge_id"].(string)]
-	mu.Unlock()
-	mailInput := map[string]any{"email": mailAddress, "challenge_id": sentMail["challenge_id"], "code": mailCode, "agreement_version": "test"}
-	wrongCode := "111111"
-	if mailCode == wrongCode {
-		wrongCode = "222222"
-	}
-	badMail := map[string]any{"email": mailAddress, "challenge_id": sentMail["challenge_id"], "code": wrongCode, "agreement_version": "test"}
-	check(hit("POST", student+"/auth/email-login", "", "", badMail), 422)
-	mailLogin := object(hit("POST", student+"/auth/email-login", "", "", mailInput), 200)
+	mailUsername := "mailstudent"
+	mailLogin := register(mailAddress, mailUsername)
 	mailToken := mailLogin["access_token"].(string)
 	mailAccount := object(hit("GET", student+"/me", mailToken, "", nil), 200)["account"].(map[string]any)
-	if mailAccount["email"] != mailAddress || mailAccount["phone"] != nil {
+	if mailAccount["email"] != mailAddress || mailAccount["phone"] != nil || mailAccount["username"] != mailUsername {
 		t.Fatalf("unexpected email account: %v", mailAccount)
 	}
+	object(hit("POST", student+"/auth/login", "", "", map[string]any{"account": mailAddress, "password": studentPassword}), 200)
+	check(hit("POST", student+"/auth/login", "", "", map[string]any{"account": mailUsername, "password": "wrong-student-password"}), 401)
+	check(hit("POST", student+"/auth/login", "", "", map[string]any{"account": "missingstudent", "password": studentPassword}), 401)
+	check(hit("POST", student+"/auth/email-challenges", "", "", map[string]any{"email": mailAddress, "purpose": "register"}), 409)
+	dupID, dupCode := sendMailCode("duplicate@example.com", "register")
+	check(hit("POST", student+"/auth/register", "", "", map[string]any{
+		"email": "duplicate@example.com", "challenge_id": dupID, "code": dupCode, "username": mailUsername,
+		"password": studentPassword, "agreement_version": "test",
+	}), 409)
+	available := object(hit("GET", student+"/auth/username-availability?username=freshstudent", "", "", nil), 200)
+	if available["available"] != true {
+		t.Fatalf("expected username to be available: %v", available)
+	}
+	taken := object(hit("GET", student+"/auth/username-availability?username="+strings.ToUpper(mailUsername), "", "", nil), 200)
+	if taken["available"] != false {
+		t.Fatalf("expected username lookup to be case-insensitive: %v", taken)
+	}
+	check(hit("GET", student+"/auth/username-availability?username=ab", "", "", nil), 422)
 	bindPhone := "13900001234"
 	bindSent := object(hit("POST", student+"/auth/sms-challenges", mailToken, "", map[string]any{"phone": bindPhone, "purpose": "bind"}), 201)
 	mu.Lock()
@@ -289,16 +309,12 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	}), 204)
 
 	blockedAddress := "blocked@example.com"
-	blockedSent := object(hit("POST", student+"/auth/email-challenges", "", "", map[string]any{"email": blockedAddress, "purpose": "login"}), 201)
-	mu.Lock()
-	blockedCode := proofs[blockedSent["challenge_id"].(string)]
-	mu.Unlock()
-	blockedLogin := object(hit("POST", student+"/auth/email-login", "", "", map[string]any{
-		"email": blockedAddress, "challenge_id": blockedSent["challenge_id"], "code": blockedCode, "agreement_version": "test",
-	}), 200)
+	blockedUsername := "blockedstudent"
+	blockedLogin := register(blockedAddress, blockedUsername)
 	blockedToken := blockedLogin["access_token"].(string)
 	blockedID := object(hit("GET", student+"/me", blockedToken, "", nil), 200)["account"].(map[string]any)["id"].(string)
 	check(hit("POST", admin+"/users/"+blockedID+"/disable", ops, "", map[string]any{"reason": "integration test"}), 204)
+	check(hit("POST", student+"/auth/login", "", "", map[string]any{"account": blockedUsername, "password": studentPassword}), 403)
 	clearMailCooldown(blockedAddress)
 	appealSent := object(hit("POST", student+"/auth/email-challenges", "", "", map[string]any{"email": blockedAddress, "purpose": "appeal"}), 201)
 	mu.Lock()
@@ -351,44 +367,37 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	firstAuth := login(2)
 	first := firstAuth["access_token"].(string)
 	second := login(3)["access_token"].(string)
+	unverifiedUsername := "student4"
+	unverifiedEmail := "student4@example.com"
 	unverified := login(4)["access_token"].(string)
-	legacyEmail := "legacy@example.com"
-	clearMailCooldown(legacyEmail)
-	legacySent := object(hit("POST", student+"/auth/email-challenges", unverified, "", map[string]any{"email": legacyEmail, "purpose": "bind"}), 201)
-	mu.Lock()
-	legacyCode := proofs[legacySent["challenge_id"].(string)]
-	mu.Unlock()
-	legacyInput := map[string]any{"email": legacyEmail, "challenge_id": legacySent["challenge_id"], "code": legacyCode}
-	check(hit("POST", student+"/me/email-bind", unverified, "", legacyInput), 204)
-	check(hit("POST", student+"/me/email-bind", unverified, "", legacyInput), 409)
-	legacyAccount := object(hit("GET", student+"/me", unverified, "", nil), 200)["account"].(map[string]any)
-	if legacyAccount["email"] != legacyEmail {
-		t.Fatalf("email binding did not take effect: %v", legacyAccount)
+	// Registered accounts already have a login email; the legacy bind path is
+	// rejected instead of silently replacing it.
+	check(hit("POST", student+"/auth/email-challenges", unverified, "", map[string]any{"email": "other-legacy@example.com", "purpose": "bind"}), 409)
+	check(hit("POST", student+"/me/email-bind", unverified, "", map[string]any{"email": "other-legacy@example.com", "challenge_id": "x", "code": "123456"}), 409)
+	registeredAccount := object(hit("GET", student+"/me", unverified, "", nil), 200)["account"].(map[string]any)
+	if registeredAccount["email"] != unverifiedEmail {
+		t.Fatalf("unexpected registration email: %v", registeredAccount)
 	}
 	check(hit("POST", student+"/auth/email-challenges", unverified, "", map[string]any{"email": "other-legacy@example.com", "purpose": "change_old"}), 422)
 	changedMail := "legacy-new@example.com"
-	clearMailCooldown(legacyEmail)
+	clearMailCooldown(unverifiedEmail)
 	clearMailCooldown(changedMail)
-	oldMailSent := object(hit("POST", student+"/auth/email-challenges", unverified, "", map[string]any{"email": legacyEmail, "purpose": "change_old"}), 201)
+	oldMailSent := object(hit("POST", student+"/auth/email-challenges", unverified, "", map[string]any{"email": unverifiedEmail, "purpose": "change_old"}), 201)
 	newMailSent := object(hit("POST", student+"/auth/email-challenges", unverified, "", map[string]any{"email": changedMail, "purpose": "change_new"}), 201)
 	mu.Lock()
 	oldMailCode := proofs[oldMailSent["challenge_id"].(string)]
 	newMailCode := proofs[newMailSent["challenge_id"].(string)]
 	mu.Unlock()
 	check(hit("POST", student+"/me/email-change", unverified, "", map[string]any{
-		"old": map[string]any{"email": legacyEmail, "challenge_id": oldMailSent["challenge_id"], "code": oldMailCode},
+		"old": map[string]any{"email": unverifiedEmail, "challenge_id": oldMailSent["challenge_id"], "code": oldMailCode},
 		"new": map[string]any{"email": changedMail, "challenge_id": newMailSent["challenge_id"], "code": newMailCode},
 	}), 204)
 	check(hit("GET", student+"/me", unverified, "", nil), 401)
-	clearMailCooldown(changedMail)
-	changedSent := object(hit("POST", student+"/auth/email-challenges", "", "", map[string]any{"email": changedMail, "purpose": "login"}), 201)
-	mu.Lock()
-	changedCode := proofs[changedSent["challenge_id"].(string)]
-	mu.Unlock()
-	changedLogin := object(hit("POST", student+"/auth/email-login", "", "", map[string]any{
-		"email": changedMail, "challenge_id": changedSent["challenge_id"], "code": changedCode, "agreement_version": "test",
-	}), 200)
-	unverified = changedLogin["access_token"].(string)
+	// Password login survives an email change and accepts the new address.
+	unverified = object(hit("POST", student+"/auth/login", "", "", map[string]any{
+		"account": unverifiedUsername, "password": studentPassword,
+	}), 200)["access_token"].(string)
+	object(hit("POST", student+"/auth/login", "", "", map[string]any{"account": changedMail, "password": studentPassword}), 200)
 	changedAccount := object(hit("GET", student+"/me", unverified, "", nil), 200)["account"].(map[string]any)
 	if changedAccount["email"] != changedMail {
 		t.Fatalf("email change did not take effect: %v", changedAccount)

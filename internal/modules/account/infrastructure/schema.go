@@ -7,7 +7,13 @@ import (
 )
 
 func Migrate(tx *gorm.DB) error {
-	return tx.AutoMigrate(&domain.User{}, &domain.Admin{}, &domain.Role{}, &domain.Permission{}, &domain.AdminRole{}, &domain.RolePermission{})
+	if err := tx.AutoMigrate(&domain.User{}, &domain.Admin{}, &domain.Role{}, &domain.Permission{}, &domain.AdminRole{}, &domain.RolePermission{}); err != nil {
+		return err
+	}
+	// Existing accounts created before password registration keep a NULL
+	// username. The partial index only constrains registered accounts and
+	// compares names case-insensitively.
+	return tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (LOWER(username)) WHERE username IS NOT NULL`).Error
 }
 
 func Seed(tx *gorm.DB) error {

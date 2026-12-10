@@ -25,60 +25,75 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		if err := tx.Raw("SELECT COALESCE(MAX(version), 0) FROM schema_versions").Scan(&version).Error; err != nil {
 			return err
 		}
-		if version >= 1 {
+		if version >= 2 {
 			return nil
 		}
-		for _, migrate := range []func(*gorm.DB) error{
-			accountstore.Migrate,
-			campusstore.Migrate,
-			recruitmentstore.Migrate,
-			assetstore.Migrate,
-			notificationstore.Migrate,
-			governancestore.Migrate,
-			campusstore.AddConstraints,
-			recruitmentstore.AddConstraints,
-			notificationstore.AddConstraints,
-			governancestore.AddConstraints,
-		} {
-			if err := migrate(tx); err != nil {
+		if version < 1 {
+			for _, migrate := range []func(*gorm.DB) error{
+				accountstore.Migrate,
+				campusstore.Migrate,
+				recruitmentstore.Migrate,
+				assetstore.Migrate,
+				notificationstore.Migrate,
+				governancestore.Migrate,
+				campusstore.AddConstraints,
+				recruitmentstore.AddConstraints,
+				notificationstore.AddConstraints,
+				governancestore.AddConstraints,
+			} {
+				if err := migrate(tx); err != nil {
+					return err
+				}
+			}
+			for _, f := range [][3]string{
+				{"campuses", "school_id", "schools"}, {"campuses", "city_id", "cities"},
+				{"school_suggestions", "user_id", "users"}, {"identities", "user_id", "users"},
+				{"identities", "school_id", "schools"}, {"identities", "campus_id", "campuses"}, {"identities", "city_id", "cities"},
+				{"identities", "verification_id", "verifications"}, {"verifications", "user_id", "users"}, {"verifications", "reviewer_id", "admins"},
+				{"verifications", "school_id", "schools"}, {"verifications", "campus_id", "campuses"},
+				{"assets", "owner_id", "users"}, {"drafts", "user_id", "users"}, {"recruitments", "owner_id", "users"},
+				{"recruitments", "publisher_id", "users"}, {"appeals", "user_id", "users"}, {"recruitments", "school_id", "schools"}, {"recruitments", "campus_id", "campuses"}, {"recruitments", "city_id", "cities"},
+				{"recruitments", "verification_id", "verifications"},
+				{"applications", "recruitment_id", "recruitments"}, {"applications", "user_id", "users"},
+				{"memberships", "recruitment_id", "recruitments"}, {"memberships", "user_id", "users"},
+				{"transfers", "recruitment_id", "recruitments"}, {"transfers", "from_user", "users"}, {"transfers", "to_user", "users"},
+				{"contacts", "recruitment_id", "recruitments"}, {"reports", "user_id", "users"}, {"notifications", "user_id", "users"},
+				{"admin_roles", "admin_id", "admins"},
+			} {
+				sql := fmt.Sprintf("ALTER TABLE %s ADD FOREIGN KEY (%s) REFERENCES %s(id)", f[0], f[1], f[2])
+				if err := tx.Exec(sql).Error; err != nil {
+					return err
+				}
+			}
+			for _, sql := range []string{
+				"ALTER TABLE recruitments ADD FOREIGN KEY (category) REFERENCES categories(code)",
+				"ALTER TABLE admin_roles ADD FOREIGN KEY (role_code) REFERENCES roles(code)",
+				"ALTER TABLE role_permissions ADD FOREIGN KEY (role_code) REFERENCES roles(code)",
+				"ALTER TABLE role_permissions ADD FOREIGN KEY (permission_code) REFERENCES permissions(code)",
+			} {
+				if err := tx.Exec(sql).Error; err != nil {
+					return err
+				}
+			}
+			for _, seed := range []func(*gorm.DB) error{campusstore.Seed, accountstore.Seed, governancestore.Seed} {
+				if err := seed(tx); err != nil {
+					return err
+				}
+			}
+			if err := tx.Exec("INSERT INTO schema_versions VALUES (1)").Error; err != nil {
+				return err
+			}
+			version = 1
+		}
+		if version < 2 {
+			// Version 2 adds username/password credentials to student accounts.
+			if err := accountstore.Migrate(tx); err != nil {
+				return err
+			}
+			if err := tx.Exec("INSERT INTO schema_versions VALUES (2)").Error; err != nil {
 				return err
 			}
 		}
-		for _, f := range [][3]string{
-			{"campuses", "school_id", "schools"}, {"campuses", "city_id", "cities"},
-			{"school_suggestions", "user_id", "users"}, {"identities", "user_id", "users"},
-			{"identities", "school_id", "schools"}, {"identities", "campus_id", "campuses"}, {"identities", "city_id", "cities"},
-			{"identities", "verification_id", "verifications"}, {"verifications", "user_id", "users"}, {"verifications", "reviewer_id", "admins"},
-			{"verifications", "school_id", "schools"}, {"verifications", "campus_id", "campuses"},
-			{"assets", "owner_id", "users"}, {"drafts", "user_id", "users"}, {"recruitments", "owner_id", "users"},
-			{"recruitments", "publisher_id", "users"}, {"appeals", "user_id", "users"}, {"recruitments", "school_id", "schools"}, {"recruitments", "campus_id", "campuses"}, {"recruitments", "city_id", "cities"},
-			{"recruitments", "verification_id", "verifications"},
-			{"applications", "recruitment_id", "recruitments"}, {"applications", "user_id", "users"},
-			{"memberships", "recruitment_id", "recruitments"}, {"memberships", "user_id", "users"},
-			{"transfers", "recruitment_id", "recruitments"}, {"transfers", "from_user", "users"}, {"transfers", "to_user", "users"},
-			{"contacts", "recruitment_id", "recruitments"}, {"reports", "user_id", "users"}, {"notifications", "user_id", "users"},
-			{"admin_roles", "admin_id", "admins"},
-		} {
-			sql := fmt.Sprintf("ALTER TABLE %s ADD FOREIGN KEY (%s) REFERENCES %s(id)", f[0], f[1], f[2])
-			if err := tx.Exec(sql).Error; err != nil {
-				return err
-			}
-		}
-		for _, sql := range []string{
-			"ALTER TABLE recruitments ADD FOREIGN KEY (category) REFERENCES categories(code)",
-			"ALTER TABLE admin_roles ADD FOREIGN KEY (role_code) REFERENCES roles(code)",
-			"ALTER TABLE role_permissions ADD FOREIGN KEY (role_code) REFERENCES roles(code)",
-			"ALTER TABLE role_permissions ADD FOREIGN KEY (permission_code) REFERENCES permissions(code)",
-		} {
-			if err := tx.Exec(sql).Error; err != nil {
-				return err
-			}
-		}
-		for _, seed := range []func(*gorm.DB) error{campusstore.Seed, accountstore.Seed, governancestore.Seed} {
-			if err := seed(tx); err != nil {
-				return err
-			}
-		}
-		return tx.Exec("INSERT INTO schema_versions VALUES (1)").Error
+		return nil
 	})
 }
