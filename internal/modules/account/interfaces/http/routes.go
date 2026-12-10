@@ -28,7 +28,7 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 			})
 		}
 	})
-	r.POST("/auth/email-challenges", func(c *gin.Context) {
+	r.POST("/auth/email-challenges", middleware.Rate("email", 60), func(c *gin.Context) {
 		in, ok := transport.Body[app.EmailInput](c, false)
 		if ok {
 			transport.Respond(c, 201, func() (app.Challenge, error) { return s.SendEmail(transport.Context(c), transport.Actor(c), in) })
