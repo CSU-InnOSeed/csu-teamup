@@ -13,6 +13,10 @@ data_key: "dGVhbXVwLWxvY2FsLXRlc3QtZGF0YS1rZXktMDAwMDE="
 sms:
   token: "teamup-local-sms"
   url: "http://sms:8091/send"
+mail:
+  mode: "log"
+  from: "noreply@teamup.local"
+  from_name: "校园找队友"
 s3:
   access_key: "teamup-local"
   secret_key: "teamup-local-s3-secret"

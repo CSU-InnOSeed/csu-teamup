@@ -5,6 +5,7 @@ import (
 	"csu-teamup/internal/modules/account/domain"
 	transport "csu-teamup/internal/platform/http"
 	"csu-teamup/internal/shared"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,6 +28,24 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 			})
 		}
 	})
+	r.POST("/auth/email-challenges", func(c *gin.Context) {
+		in, ok := transport.Body[app.EmailInput](c, false)
+		if ok {
+			transport.Respond(c, 201, func() (app.Challenge, error) { return s.SendEmail(transport.Context(c), transport.Actor(c), in) })
+		}
+	})
+	r.POST("/auth/email-login", middleware.Rate("email_login", 90), func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			domain.EmailProof
+			Agreement string `json:"agreement_version"`
+			ReturnTo  string `json:"return_to"`
+		}](c, false)
+		if ok {
+			transport.Respond(c, 200, func() (app.Tokens, error) {
+				return s.EmailLogin(transport.Context(c), in.EmailProof, in.Agreement, in.ReturnTo)
+			})
+		}
+	})
 	r.POST("/auth/refresh", func(c *gin.Context) {
 		in, ok := transport.Body[transport.RefreshInput](c, false)
 		if ok {
@@ -44,6 +63,18 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 			transport.Respond(c, 200, func() (domain.User, error) { return s.EditProfile(transport.Context(c), transport.Actor(c), in) })
 		}
 	})
+	u.POST("/me/email-bind", func(c *gin.Context) {
+		in, ok := transport.Body[domain.EmailProof](c, false)
+		if ok {
+			transport.Done(c, s.BindEmail(transport.Context(c), transport.Principal(c), in))
+		}
+	})
+	u.POST("/me/phone-bind", func(c *gin.Context) {
+		in, ok := transport.Body[domain.Proof](c, false)
+		if ok {
+			transport.Done(c, s.BindPhone(transport.Context(c), transport.Principal(c), in))
+		}
+	})
 	u.POST("/me/phone-change", func(c *gin.Context) {
 		in, ok := transport.Body[struct {
 			Old domain.Proof `json:"old"`
@@ -53,13 +84,22 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 			transport.Done(c, s.ChangePhone(transport.Context(c), transport.Principal(c), in.Old, in.New))
 		}
 	})
+	u.POST("/me/email-change", func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			Old domain.EmailProof `json:"old"`
+			New domain.EmailProof `json:"new"`
+		}](c, false)
+		if ok {
+			transport.Done(c, s.ChangeEmail(transport.Context(c), transport.Principal(c), in.Old, in.New))
+		}
+	})
 	u.POST("/me/deletion-request", func(c *gin.Context) {
 		in, ok := transport.Body[struct {
-			domain.Proof
+			domain.DeletionProof
 			Confirmed bool `json:"confirmed"`
 		}](c, false)
 		if ok {
-			transport.Done(c, s.RequestDeletion(transport.Context(c), transport.Principal(c), in.Proof, in.Confirmed))
+			transport.Done(c, s.RequestDeletion(transport.Context(c), transport.Principal(c), in.DeletionProof, in.Confirmed))
 		}
 	})
 }
@@ -69,6 +109,24 @@ func RegisterAdminAuth(r *gin.RouterGroup, s *app.Service, middleware transport.
 		in, ok := transport.Body[transport.PasswordInput](c, false)
 		if ok {
 			transport.Respond(c, 200, func() (app.Tokens, error) { return s.AdminLogin(transport.Context(c), in.Username, in.Password) })
+		}
+	})
+	r.POST("/auth/email-challenges", middleware.Rate("email", 60), func(c *gin.Context) {
+		in, ok := transport.Body[app.EmailInput](c, false)
+		if ok {
+			transport.Respond(c, 201, func() (app.Challenge, error) { return s.SendEmail(transport.Context(c), transport.Actor(c), in) })
+		}
+	})
+	r.POST("/auth/email-login", middleware.Rate("email_login", 90), func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			domain.EmailProof
+			Agreement string `json:"agreement_version"`
+			ReturnTo  string `json:"return_to"`
+		}](c, false)
+		if ok {
+			transport.Respond(c, 200, func() (app.Tokens, error) {
+				return s.EmailLogin(transport.Context(c), in.EmailProof, in.Agreement, in.ReturnTo)
+			})
 		}
 	})
 	r.POST("/auth/refresh", func(c *gin.Context) {

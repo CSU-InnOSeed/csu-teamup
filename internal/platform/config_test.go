@@ -29,8 +29,9 @@ func TestLoadConfigFromYAML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(cfg.Postgres, "@localhost:5432/teamup") || cfg.SMS.Token != "YOUR_SMS_GATEWAY_TOKEN" {
-		t.Fatal("expected database and SMS settings from YAML")
+	if !strings.Contains(cfg.Postgres, "@localhost:5432/teamup") || cfg.SMS.Token != "YOUR_SMS_GATEWAY_TOKEN" ||
+		cfg.Mail.Mode != "smtp" || cfg.Mail.Host != "smtp.example.com" || cfg.Mail.Port != 465 {
+		t.Fatal("expected database, SMS and mail settings from YAML")
 	}
 	if string(cfg.DataKey) != key || cfg.S3.SessionToken != "test-session-token" {
 		t.Fatal("expected decoded data key and S3 session token from YAML")

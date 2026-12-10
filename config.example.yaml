@@ -16,6 +16,15 @@ trace:
 sms:
   token: "YOUR_SMS_GATEWAY_TOKEN"
   url: "http://localhost:8091/send"
+mail:
+  mode: "smtp"
+  from: "noreply@example.com"
+  from_name: "校园找队友"
+  host: "smtp.example.com"
+  port: 465
+  username: "noreply@example.com"
+  password: "YOUR_SMTP_PASSWORD"
+  tls: "ssl"
 s3:
   access_key: "YOUR_S3_ACCESS_KEY"
   secret_key: "YOUR_S3_SECRET_KEY"

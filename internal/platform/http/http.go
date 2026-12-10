@@ -53,7 +53,8 @@ func (a Middleware) Rate(key string, limit int) gin.HandlerFunc {
 
 func (a Middleware) Authenticate(realm string, optional bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if optional && (strings.HasPrefix(c.FullPath(), "/api/v1/auth/account-appeals") || strings.HasSuffix(c.FullPath(), "/auth/refresh") || strings.HasSuffix(c.FullPath(), "/auth/sms-login")) {
+		if optional && (strings.HasPrefix(c.FullPath(), "/api/v1/auth/account-appeals") || strings.HasSuffix(c.FullPath(), "/auth/refresh") ||
+			strings.HasSuffix(c.FullPath(), "/auth/sms-login") || strings.HasSuffix(c.FullPath(), "/auth/email-login")) {
 			c.Next()
 			return
 		}

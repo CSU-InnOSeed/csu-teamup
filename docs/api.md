@@ -6,14 +6,19 @@
 
 | 方法与相对路径 | 请求与用途 |
 | --- | --- |
-| POST `/auth/sms-challenges` | `phone, purpose`。支持 `login`、`change_old`、`change_new`、`deletion`、`appeal`。换绑和注销发码需要登录 |
+| POST `/auth/email-challenges` | `email, purpose`，支持 `login`、`bind`、`change_old`、`change_new`、`deletion`、`appeal`；绑定、换绑和注销发码需要登录。返回 `challenge_id, expires_in, resend_after` |
+| POST `/auth/email-login` | `email, challenge_id, code, agreement_version, return_to?`，邮箱首次验证自动开户，返回 `access_token, refresh_token, expires_in, return_to?` |
+| POST `/auth/sms-challenges` | `phone, purpose`。支持 `login`、`bind`、`change_old`、`change_new`、`deletion`、`appeal`。绑定、换绑和注销发码需要登录 |
 | POST `/auth/sms-login` | `phone, challenge_id, code, agreement_version, return_to?`，返回 `access_token, refresh_token, expires_in, return_to?` |
 | POST `/auth/refresh` | `refresh_token`，返回新令牌对，旧 refresh token 随即失效 |
 | POST `/auth/logout` | 撤销当前令牌家族 |
 | GET `/help` | 公开的审核时段和申诉说明 |
 | GET `/me` / PATCH `/me` | 本人资料、认证及待办；可修改 `nickname, avatar_id, bio, interests, skills`。头像 ID 用 `"0"` 清除 |
+| POST `/me/email-bind` | `email, challenge_id, code`，为存量手机号账号绑定邮箱，需先请求 `purpose=bind` 的邮箱验证码；已绑定返回 409 |
+| POST `/me/phone-bind` | `phone, challenge_id, code`，为邮箱账号绑定手机号，需先请求 `purpose=bind` 的短信验证码；已绑定返回 409 |
 | POST `/me/phone-change` | `old, new` 各为 `{phone, challenge_id, code}`，成功后重新登录 |
-| POST `/me/deletion-request` | `phone, challenge_id, code, confirmed`，立即冻结账号并进入清理流程 |
+| POST `/me/email-change` | `old, new` 各为 `{email, challenge_id, code}`，需先请求 `purpose=change_old` / `change_new` 的邮箱验证码，成功后重新登录 |
+| POST `/me/deletion-request` | `email` 或 `phone` 二选一，另传 `challenge_id, code, confirmed`，立即冻结账号并进入清理流程 |
 | GET `/cities`、`/schools?q=`、`/schools/:id/campuses`、`/categories` | 公共字典 |
 | POST `/school-suggestions` | `school, campus?, city` |
 | GET `/me/verification` | 本人当前身份、审核状态和历史轮次 |
@@ -47,7 +52,7 @@
 | POST `/reports` | `object_type=RECRUITMENT\|USER\|CONTACT, object_id, context_id?, reason, description, asset_ids?`。理由为 `FRAUD, HARASSMENT, FEES, PRIVACY, OTHER` |
 | GET `/me/reports`、`/me/reports/:id` | 本人举报及处理结果 |
 | POST `/appeals` / GET `/me/appeals` | `object_type=RECRUITMENT\|VERIFICATION\|PHONE_CHANGE, object_id, message`；查看本人申诉 |
-| POST `/auth/account-appeals`、`/auth/account-appeals/:id/status` | 禁用账号用 `appeal` 用途的手机号证明提交和查看自己的申诉；创建时须传 `message`，每次请求消费一份证明 |
+| POST `/auth/account-appeals`、`/auth/account-appeals/:id/status` | 禁用账号用 `appeal` 用途的邮箱或手机号证明提交和查看自己的申诉；创建时须传 `message`，每次请求消费一份证明 |
 | POST `/events/batch` | `events` 最多 20 条，每条为 `id`（UUID）、`type`、`reference_id`、`channel?`。支持 discovery_view、recruitment_view、notification_opened、contact_opened、contact_copied |
 
 加入、审批、转让等写操作支持 `Idempotency-Key`。相同操作、对象、用户和键若对应不同请求体会返回 409。响应超时后以原请求体和原键重试，也可先查我的申请或成员状态。

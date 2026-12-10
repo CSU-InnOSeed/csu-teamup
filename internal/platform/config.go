@@ -25,6 +25,16 @@ type Config struct {
 		URL   string `yaml:"url" validate:"required,http_url"`
 		Token string `yaml:"token" validate:"required"`
 	} `yaml:"sms"`
+	Mail struct {
+		Mode     string `yaml:"mode" validate:"required,oneof=log smtp"`
+		From     string `yaml:"from" validate:"required,email"`
+		FromName string `yaml:"from_name"`
+		Host     string `yaml:"host" validate:"required_if=Mode smtp"`
+		Port     int    `yaml:"port" validate:"required_if=Mode smtp,min=1,max=65535"`
+		Username string `yaml:"username" validate:"required_if=Mode smtp"`
+		Password string `yaml:"password" validate:"required_if=Mode smtp"`
+		TLS      string `yaml:"tls" validate:"omitempty,oneof=ssl starttls none"`
+	} `yaml:"mail"`
 	S3 struct {
 		URL          string `yaml:"url" validate:"required,http_url"`
 		Bucket       string `yaml:"bucket" validate:"required"`

@@ -19,6 +19,7 @@ type Service struct {
 	Cipher       security.Cipher
 	Redis        KV
 	SMS          Sender
+	Mail         Sender
 	Secret       []byte
 	SingleLogin  bool
 	Campus       campusService

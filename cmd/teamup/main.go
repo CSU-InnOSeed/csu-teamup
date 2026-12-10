@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -97,6 +98,13 @@ func run(log *slog.Logger) error {
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	deps.Redis = cache
 	deps.SMS = accountstore.SMS{URL: cfg.SMS.URL, Token: cfg.SMS.Token, Client: client}
+	switch cfg.Mail.Mode {
+	case "smtp":
+		deps.Mail = accountstore.SMTP{Addr: net.JoinHostPort(cfg.Mail.Host, strconv.Itoa(cfg.Mail.Port)), Username: cfg.Mail.Username,
+			Password: cfg.Mail.Password, From: cfg.Mail.From, FromName: cfg.Mail.FromName}
+	default:
+		deps.Mail = accountstore.LogMail{Log: log}
+	}
 	deps.Objects = assetstore.S3{Endpoint: endpoint, Bucket: cfg.S3.Bucket, Region: cfg.S3.Region, PathStyle: cfg.S3.PathStyle, Client: client,
 		Credentials: aws.Credentials{AccessKeyID: cfg.S3.Access, SecretAccessKey: cfg.S3.Secret, SessionToken: cfg.S3.SessionToken}}
 	shutdownTrace, err := platform.Telemetry(ctx, cfg.Trace)

@@ -169,19 +169,24 @@ type SMSInput struct {
 	Purpose string `json:"purpose"`
 }
 
+type EmailInput struct {
+	Email   string `json:"email"`
+	Purpose string `json:"purpose"`
+}
+
 type Challenge struct {
 	ID          string `json:"challenge_id"`
 	ExpiresIn   int    `json:"expires_in"`
 	ResendAfter int    `json:"resend_after"`
 }
 
-const reserveSMS = `
+const reserveChallenge = `
 if tonumber(redis.call('GET',KEYS[2]) or '0') >= 10 then return -1 end
 if not redis.call('SET',KEYS[1],ARGV[1],'EX',60,'NX') then return redis.call('TTL',KEYS[1])+1 end
 return 0
 `
 
-const sentSMS = `
+const sentChallenge = `
 if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
 redis.call('INCR',KEYS[2])
 redis.call('EXPIRE',KEYS[2],ARGV[3])
@@ -191,7 +196,7 @@ redis.call('EXPIRE',KEYS[3],300)
 return 1
 `
 
-const checkSMS = `
+const checkChallenge = `
 if redis.call('HGET',KEYS[1],'id') ~= ARGV[1] then return 0 end
 if redis.call('HGET',KEYS[1],'digest') == ARGV[2] then
  redis.call('DEL',KEYS[1])
@@ -201,8 +206,47 @@ if redis.call('HINCRBY',KEYS[1],'attempts',1) >= 5 then redis.call('DEL',KEYS[1]
 return 0
 `
 
-func (s *Service) smsPrefix(phone string) string {
-	return "teamup:sms:{" + s.Cipher.Digest(phone) + "}:"
+func (s *Service) challengePrefix(channel, target string) string {
+	return "teamup:" + channel + ":{" + s.Cipher.Digest(target) + "}:"
+}
+
+func (s *Service) reserveChallenge(ctx context.Context, prefix, rateCode string) (string, int64, error) {
+	stamp := shared.Now().In(shared.Shanghai())
+	y, m, d := stamp.Date()
+	dailyTTL := time.Date(y, m, d+1, 0, 0, 0, 0, shared.Shanghai()).Unix() - stamp.Unix()
+	id := rand.Text()
+	delay, err := s.Redis.Eval(ctx, reserveChallenge, []string{prefix + "cooldown", prefix + stamp.Format("2006-01-02")}, []string{id})
+	if err != nil {
+		return "", 0, shared.ErrUnavailable
+	}
+	if delay < 0 {
+		delay = dailyTTL
+	}
+	if delay > 0 {
+		return "", 0, &shared.Error{Status: 429, Code: rateCode, Retry: delay}
+	}
+	return id, dailyTTL, nil
+}
+
+func (s *Service) saveChallenge(ctx context.Context, prefix, purpose string, user shared.ID, id, digest string, dailyTTL int64) error {
+	stamp := shared.Now().In(shared.Shanghai())
+	keys := []string{prefix + "cooldown", prefix + stamp.Format("2006-01-02"), prefix + purpose + ":" + shared.Number(user)}
+	ok, err := s.Redis.Eval(ctx, sentChallenge, keys, []string{id, digest, shared.Number(dailyTTL)})
+	if err != nil || ok != 1 {
+		return shared.ErrUnavailable
+	}
+	return nil
+}
+
+func (s *Service) consumeChallenge(ctx context.Context, key, id, digest, invalidCode string) error {
+	ok, err := s.Redis.Eval(ctx, checkChallenge, []string{key}, []string{id, digest})
+	if err != nil {
+		return shared.ErrUnavailable
+	}
+	if ok != 1 {
+		return shared.Problem(422, invalidCode)
+	}
+	return nil
 }
 
 func (s *Service) SendSMS(ctx context.Context, user shared.ID, input SMSInput) (Challenge, error) {
@@ -214,6 +258,17 @@ func (s *Service) SendSMS(ctx context.Context, user shared.ID, input SMSInput) (
 	switch purpose {
 	case "login", "appeal":
 		user = 0
+	case "bind":
+		if user == 0 {
+			return Challenge{}, shared.ErrAuth
+		}
+		var u domain.User
+		if err := s.DB.WithContext(ctx).Take(&u, "id = ? AND status = 'ACTIVE'", user).Error; err != nil {
+			return Challenge{}, storage.Missing(err)
+		}
+		if u.Phone != nil {
+			return Challenge{}, shared.Problem(409, "phone_already_bound")
+		}
 	case "change_old", "deletion":
 		var u domain.User
 		if user == 0 {
@@ -232,21 +287,9 @@ func (s *Service) SendSMS(ctx context.Context, user shared.ID, input SMSInput) (
 	default:
 		return Challenge{}, shared.ErrInvalid
 	}
-	stamp := shared.Now().In(shared.Shanghai())
-	y, m, d := stamp.Date()
-	dailyTTL := time.Date(y, m, d+1, 0, 0, 0, 0, shared.Shanghai()).Unix() - stamp.Unix()
-	prefix := s.smsPrefix(phone)
-	keys := []string{prefix + "cooldown", prefix + stamp.Format("2006-01-02"), prefix + purpose + ":" + shared.Number(user)}
-	id := rand.Text()
-	delay, err := s.Redis.Eval(ctx, reserveSMS, keys[:2], []string{id})
+	id, dailyTTL, err := s.reserveChallenge(ctx, s.challengePrefix("sms", phone), "sms_rate_limited")
 	if err != nil {
-		return Challenge{}, shared.ErrUnavailable
-	}
-	if delay < 0 {
-		delay = dailyTTL
-	}
-	if delay > 0 {
-		return Challenge{}, &shared.Error{Status: 429, Code: "sms_rate_limited", Retry: delay}
+		return Challenge{}, err
 	}
 	r, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	if err != nil {
@@ -257,9 +300,8 @@ func (s *Service) SendSMS(ctx context.Context, user shared.ID, input SMSInput) (
 		return Challenge{}, shared.Problem(503, "sms_send_failed")
 	}
 	digest := s.Cipher.Digest("sms:" + phone + ":" + purpose + ":" + shared.Number(user) + ":" + id + ":" + code)
-	ok, err := s.Redis.Eval(ctx, sentSMS, keys, []string{id, digest, shared.Number(dailyTTL)})
-	if err != nil || ok != 1 {
-		return Challenge{}, shared.ErrUnavailable
+	if err := s.saveChallenge(ctx, s.challengePrefix("sms", phone), purpose, user, id, digest, dailyTTL); err != nil {
+		return Challenge{}, err
 	}
 	return Challenge{ID: id, ExpiresIn: 300, ResendAfter: 60}, nil
 }
@@ -269,16 +311,75 @@ func (s *Service) ConsumeSMS(ctx context.Context, user shared.ID, p domain.Proof
 	if err != nil || !shared.ValidLength(p.Challenge, 1, 128) || len(p.Code) != 6 {
 		return "", shared.Problem(422, "invalid_sms_code")
 	}
-	key := s.smsPrefix(phone) + purpose + ":" + shared.Number(user)
+	key := s.challengePrefix("sms", phone) + purpose + ":" + shared.Number(user)
 	digest := s.Cipher.Digest("sms:" + phone + ":" + purpose + ":" + shared.Number(user) + ":" + p.Challenge + ":" + p.Code)
-	ok, err := s.Redis.Eval(ctx, checkSMS, []string{key}, []string{p.Challenge, digest})
+	return phone, s.consumeChallenge(ctx, key, p.Challenge, digest, "invalid_sms_code")
+}
+
+func (s *Service) SendEmail(ctx context.Context, user shared.ID, input EmailInput) (Challenge, error) {
+	email, err := domain.NormalizeEmail(input.Email)
 	if err != nil {
-		return "", shared.ErrUnavailable
+		return Challenge{}, err
 	}
-	if ok != 1 {
-		return "", shared.Problem(422, "invalid_sms_code")
+	switch input.Purpose {
+	case "login", "appeal":
+		user = 0
+	case "bind":
+		if user == 0 {
+			return Challenge{}, shared.ErrAuth
+		}
+		var u domain.User
+		if err := s.DB.WithContext(ctx).Take(&u, "id = ? AND status = 'ACTIVE'", user).Error; err != nil {
+			return Challenge{}, storage.Missing(err)
+		}
+		if u.Email != nil {
+			return Challenge{}, shared.Problem(409, "email_already_bound")
+		}
+	case "change_old", "deletion":
+		if user == 0 {
+			return Challenge{}, shared.ErrAuth
+		}
+		var u domain.User
+		if err := s.DB.WithContext(ctx).Take(&u, "id = ? AND status = 'ACTIVE'", user).Error; err != nil {
+			return Challenge{}, storage.Missing(err)
+		}
+		if u.Email == nil || *u.Email != email {
+			return Challenge{}, shared.ErrInvalid
+		}
+	case "change_new":
+		if user == 0 {
+			return Challenge{}, shared.ErrAuth
+		}
+	default:
+		return Challenge{}, shared.ErrInvalid
 	}
-	return phone, nil
+	id, dailyTTL, err := s.reserveChallenge(ctx, s.challengePrefix("mail", email), "email_rate_limited")
+	if err != nil {
+		return Challenge{}, err
+	}
+	r, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		return Challenge{}, err
+	}
+	code := fmt.Sprintf("%06d", r.Int64())
+	if err := s.Mail.Send(ctx, email, code, input.Purpose, id); err != nil {
+		return Challenge{}, shared.Problem(503, "email_send_failed")
+	}
+	digest := s.Cipher.Digest("mail:" + email + ":" + input.Purpose + ":" + shared.Number(user) + ":" + id + ":" + code)
+	if err := s.saveChallenge(ctx, s.challengePrefix("mail", email), input.Purpose, user, id, digest, dailyTTL); err != nil {
+		return Challenge{}, err
+	}
+	return Challenge{ID: id, ExpiresIn: 300, ResendAfter: 60}, nil
+}
+
+func (s *Service) ConsumeEmail(ctx context.Context, user shared.ID, p domain.EmailProof, purpose string) (string, error) {
+	email, err := domain.NormalizeEmail(p.Email)
+	if err != nil || !shared.ValidLength(p.Challenge, 1, 128) || len(p.Code) != 6 {
+		return "", shared.Problem(422, "invalid_email_code")
+	}
+	key := s.challengePrefix("mail", email) + purpose + ":" + shared.Number(user)
+	digest := s.Cipher.Digest("mail:" + email + ":" + purpose + ":" + shared.Number(user) + ":" + p.Challenge + ":" + p.Code)
+	return email, s.consumeChallenge(ctx, key, p.Challenge, digest, "invalid_email_code")
 }
 
 func (s *Service) SMSLogin(ctx context.Context, p domain.Proof, agreement, returnTo string) (Tokens, error) {
@@ -304,6 +405,47 @@ func (s *Service) SMSLogin(ctx context.Context, p domain.Proof, agreement, retur
 			return insert.Error
 		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&u, "phone = ?", phone).Error; err != nil {
+			return err
+		}
+		if u.Status != "ACTIVE" {
+			return shared.Problem(403, "account_restricted")
+		}
+		if s.SingleLogin && insert.RowsAffected == 0 {
+			u.AuthVersion++
+		}
+		return tx.Model(&u).Updates(map[string]any{"auth_version": u.AuthVersion, "agreement": agreement}).Error
+	})
+	if err != nil {
+		return Tokens{}, err
+	}
+	t, err := s.newTokens(ctx, domain.Principal{ID: u.ID, Realm: "student", Family: rand.Text(), Version: u.AuthVersion}, shared.Now().Add(30*24*time.Hour), "")
+	t.ReturnTo = returnTo
+	return t, err
+}
+
+func (s *Service) EmailLogin(ctx context.Context, p domain.EmailProof, agreement, returnTo string) (Tokens, error) {
+	if agreement == "" || len(agreement) > 100 {
+		return Tokens{}, shared.ErrInvalid
+	}
+	if returnTo != "" {
+		u, err := url.ParseRequestURI(returnTo)
+		if err != nil || u.IsAbs() || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") || strings.Contains(u.Path, "\\") {
+			return Tokens{}, shared.ErrInvalid
+		}
+	}
+	email, err := s.ConsumeEmail(ctx, 0, p, "login")
+	if err != nil {
+		return Tokens{}, err
+	}
+	var u domain.User
+	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		id := s.ID()
+		candidate := domain.User{ID: id, Email: &email, Nickname: "同学" + shared.Number(id%100000000), Status: "ACTIVE", AuthVersion: 1, Agreement: agreement}
+		insert := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "email"}}, DoNothing: true}).Create(&candidate)
+		if insert.Error != nil {
+			return insert.Error
+		}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&u, "email = ?", email).Error; err != nil {
 			return err
 		}
 		if u.Status != "ACTIVE" {
@@ -395,6 +537,98 @@ func (s *Service) ChangePhone(ctx context.Context, p domain.Principal, oldProof,
 	})
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		return shared.Problem(409, "phone_unavailable")
+	}
+	return err
+}
+
+func (s *Service) ChangeEmail(ctx context.Context, p domain.Principal, oldProof, newProof domain.EmailProof) error {
+	var account domain.User
+	if err := s.DB.WithContext(ctx).Take(&account, "id=? AND status='ACTIVE' AND auth_version=?", p.ID, p.Version).Error; err != nil {
+		return storage.Missing(err)
+	}
+	expected, err := domain.NormalizeEmail(oldProof.Email)
+	if err != nil || account.Email == nil || *account.Email != expected {
+		return shared.ErrInvalid
+	}
+	old, err := s.ConsumeEmail(ctx, p.ID, oldProof, "change_old")
+	if err != nil {
+		return err
+	}
+	next, err := s.ConsumeEmail(ctx, p.ID, newProof, "change_new")
+	if err != nil {
+		return err
+	}
+	if old == next {
+		return shared.ErrInvalid
+	}
+	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var u domain.User
+		if err := storage.Lock(tx, &u, p.ID); err != nil {
+			return err
+		}
+		if u.Email == nil || *u.Email != old || u.Status != "ACTIVE" || u.AuthVersion != p.Version {
+			return shared.ErrState
+		}
+		return tx.Model(&u).Updates(map[string]any{"email": next, "auth_version": u.AuthVersion + 1}).Error
+	})
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return shared.Problem(409, "email_unavailable")
+	}
+	return err
+}
+
+func (s *Service) BindPhone(ctx context.Context, p domain.Principal, proof domain.Proof) error {
+	var account domain.User
+	if err := s.DB.WithContext(ctx).Take(&account, "id=? AND status='ACTIVE' AND auth_version=?", p.ID, p.Version).Error; err != nil {
+		return storage.Missing(err)
+	}
+	if account.Phone != nil {
+		return shared.Problem(409, "phone_already_bound")
+	}
+	phone, err := s.ConsumeSMS(ctx, p.ID, proof, "bind")
+	if err != nil {
+		return err
+	}
+	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var u domain.User
+		if err := storage.Lock(tx, &u, p.ID); err != nil {
+			return err
+		}
+		if u.Phone != nil || u.Status != "ACTIVE" || u.AuthVersion != p.Version {
+			return shared.ErrState
+		}
+		return tx.Model(&u).Update("phone", phone).Error
+	})
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return shared.Problem(409, "phone_unavailable")
+	}
+	return err
+}
+
+func (s *Service) BindEmail(ctx context.Context, p domain.Principal, proof domain.EmailProof) error {
+	var account domain.User
+	if err := s.DB.WithContext(ctx).Take(&account, "id=? AND status='ACTIVE' AND auth_version=?", p.ID, p.Version).Error; err != nil {
+		return storage.Missing(err)
+	}
+	if account.Email != nil {
+		return shared.Problem(409, "email_already_bound")
+	}
+	email, err := s.ConsumeEmail(ctx, p.ID, proof, "bind")
+	if err != nil {
+		return err
+	}
+	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var u domain.User
+		if err := storage.Lock(tx, &u, p.ID); err != nil {
+			return err
+		}
+		if u.Email != nil || u.Status != "ACTIVE" || u.AuthVersion != p.Version {
+			return shared.ErrState
+		}
+		return tx.Model(&u).Update("email", email).Error
+	})
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return shared.Problem(409, "email_unavailable")
 	}
 	return err
 }

@@ -4,7 +4,7 @@
 
 | 模块 | 业务范围 |
 | --- | --- |
-| `account` | 学生账号、个人资料、短信登录、令牌会话和管理员 RBAC |
+| `account` | 学生账号、个人资料、邮箱/短信验证码登录、手机号与邮箱绑定、令牌会话和管理员 RBAC |
 | `campus` | 校园认证与复核、期满回收、学校与分类字典 |
 | `recruitment` | 发现、招募与草稿、申请加入、成员、负责人转让和联系方式 |
 | `asset` | 上传、附件绑定、受控文件读取和清理 |
@@ -24,7 +24,7 @@ docker compose up --build --wait
 curl -f http://127.0.0.1:8080/readyz
 ```
 
-后端默认通过本机 `127.0.0.1:8080` 访问。若端口已被占用，可在 `compose.yaml` 的 `teamup.ports` 中修改宿主机端口。测试学生登录时，发码后运行 `docker compose logs --tail=20 sms`，按返回的 `challenge_id` 查找验证码。测试管理端时，首次启动后执行下列命令，按提示设置管理员密码。
+后端默认通过本机 `127.0.0.1:8080` 访问。若端口已被占用，可在 `compose.yaml` 的 `teamup.ports` 中修改宿主机端口。测试学生邮箱登录时，Compose 配置使用 `mail.mode: log`，发码后运行 `docker compose logs --tail=30 teamup`，按 `challenge_id` 查找 `verification email` 日志中的验证码。测试手机号登录、换绑或绑定手机号时，运行 `docker compose logs --tail=20 sms` 查看短信网关日志。测试管理端时，首次启动后执行下列命令，按提示设置管理员密码。
 
 ```bash
 docker compose exec teamup /usr/local/bin/teamup -config /app/config.yaml -bootstrap-admin admin
@@ -34,7 +34,7 @@ docker compose exec teamup /usr/local/bin/teamup -config /app/config.yaml -boots
 
 ## 本机启动
 
-准备 Go 1.26、PostgreSQL、Redis、私有 MinIO/S3 桶，以及能接收下列请求的短信网关。创建一个空 PostgreSQL 数据库，再复制配置。
+准备 Go 1.26、PostgreSQL、Redis、私有 MinIO/S3 桶、能接收下列请求的短信网关，以及可发送验证码邮件的 SMTP 账号。创建一个空 PostgreSQL 数据库，再复制配置。
 
 ```bash
 cp config.example.yaml config.yaml
@@ -43,7 +43,7 @@ openssl rand -hex 32
 openssl rand -base64 32
 ```
 
-用上面两条命令生成的值分别填写 `jwt_secret` 和 `data_key`，并在同一文件中填写 `postgres_dsn`、`redis_url`、`sms.token` 和 S3 凭据。已有部署应将现有密钥原样迁入 YAML。配置完成后启动服务。
+用上面两条命令生成的值分别填写 `jwt_secret` 和 `data_key`，并在同一文件中填写 `postgres_dsn`、`redis_url`、`sms.token`、`mail` 和 S3 凭据。已有部署应将现有密钥原样迁入 YAML。配置完成后启动服务。
 
 ```bash
 go run ./cmd/teamup -bootstrap-admin admin
@@ -57,6 +57,8 @@ go run ./cmd/teamup
 服务启动时自动迁移，可通过 `go run ./cmd/teamup -migrate` 单独迁移。健康检查使用 `/healthz` 和 `/readyz`，后者检查 PostgreSQL 与 Redis。
 
 ## 依赖接入
+
+**邮箱**通过 `mail` 配置发送登录验证码。生产环境使用 `mode: smtp`，填写 `host`、`port`、`username`、`password`、`from`；465 端口默认隐式 TLS，587 端口默认 STARTTLS，也可用 `tls: ssl|starttls|none` 显式指定。仅在本机开发时可使用 `mode: log`，验证码会写入服务日志，禁止用于生产。
 
 **短信**通过 `sms.url` 指定服务端 HTTP 网关，可直接接入符合此契约的自有网关。使用 HTTPS 和 Bearer 凭据。网关收到请求并成功提交给短信供应商后返回 2xx，失败返回非 2xx。建议网关以 `challenge_id` 去重，并确保日志不收集验证码。当前项目仓库未提供运营短信供应商或模板，因此需部署接收该契约的适配端后发送真实短信。
 

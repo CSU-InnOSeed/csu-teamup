@@ -20,6 +20,7 @@ type Dependencies struct {
 	Node        *snowflake.Node
 	Redis       account.KV
 	SMS         account.Sender
+	Mail        account.Sender
 	Objects     asset.Objects
 	Secret      []byte
 	DataKey     []byte
@@ -42,7 +43,7 @@ func Assemble(d Dependencies) Modules {
 	limiter := security.Limiter{Redis: d.Redis, Cipher: cipher}
 	bindings := assetstore.Bindings{}
 
-	accounts := &account.Service{Bindings: bindings, DB: d.DB, ID: nextID, Cipher: cipher, Redis: d.Redis, SMS: d.SMS, Secret: d.Secret, SingleLogin: d.SingleLogin}
+	accounts := &account.Service{Bindings: bindings, DB: d.DB, ID: nextID, Cipher: cipher, Redis: d.Redis, SMS: d.SMS, Mail: d.Mail, Secret: d.Secret, SingleLogin: d.SingleLogin}
 	notifications := &notification.Service{DB: d.DB, ID: nextID}
 	assets := &asset.Service{DB: d.DB, ID: nextID, Objects: d.Objects}
 	campuses := &campus.Service{Bindings: bindings, DB: d.DB, ID: nextID, Cipher: cipher, Limiter: limiter, Redis: d.Redis, Account: accounts, Notification: notifications}

@@ -8,6 +8,7 @@ import (
 
 type User struct {
 	ID                  shared.ID  `json:"id,string" gorm:"primaryKey;autoIncrement:false"`
+	Email               *string    `json:"email,omitempty" gorm:"uniqueIndex"`
 	Phone               *string    `json:"phone,omitempty" gorm:"uniqueIndex"`
 	Nickname            string     `json:"nickname"`
 	AvatarID            shared.ID  `json:"avatar_id,string,omitempty"`
@@ -58,6 +59,19 @@ type Principal struct {
 
 type Proof struct {
 	Phone     string `json:"phone"`
+	Challenge string `json:"challenge_id"`
+	Code      string `json:"code"`
+}
+
+type EmailProof struct {
+	Email     string `json:"email"`
+	Challenge string `json:"challenge_id"`
+	Code      string `json:"code"`
+}
+
+type DeletionProof struct {
+	Phone     string `json:"phone,omitempty"`
+	Email     string `json:"email,omitempty"`
 	Challenge string `json:"challenge_id"`
 	Code      string `json:"code"`
 }
