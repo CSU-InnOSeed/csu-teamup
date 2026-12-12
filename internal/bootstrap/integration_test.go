@@ -364,6 +364,23 @@ func TestStudentAndAdminJourney(t *testing.T) {
 			return
 		}
 		id := verification["id"].(string)
+		if studentNo == "000002" {
+			queue := array(hit("GET", admin+"/verification-requests", ops, "", nil), 200)
+			if len(queue) != 1 || queue[0]["id"] != id || queue[0]["document"] != nil || queue[0]["student_no"] != nil {
+				t.Fatal("unexpected verification queue")
+			}
+			detail := object(hit("GET", admin+"/verification-requests/"+id, ops, "", nil), 200)
+			account := object(hit("GET", student+"/me", token, "", nil), 200)["account"].(map[string]any)
+			for _, row := range []map[string]any{queue[0], detail} {
+				if row["applicant_nickname"] != account["nickname"] || row["school_name"] != "测试学校" || row["campus_name"] != "测试校区" {
+					t.Fatal("missing verification labels")
+				}
+			}
+			mine := object(hit("GET", student+"/verification-requests/"+id, token, "", nil), 200)
+			if mine["applicant_nickname"] != nil || mine["document"].(map[string]any)["name"] != "测试同学" {
+				t.Fatal("unexpected student verification detail")
+			}
+		}
 		check(hit("GET", student+"/assets/"+image+"/content", "", "", nil), 404)
 		w := hit("GET", admin+"/verification-requests/"+id+"/assets/"+image, ops, "", nil)
 		check(w, 200)

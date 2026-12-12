@@ -41,12 +41,31 @@ func (s *Service) RevokeIdentity(ctx context.Context, admin, user shared.ID, rea
 	})
 }
 
-func (s *Service) VerificationQueue(ctx context.Context, status string, limit, offset int) ([]domain.Verification, error) {
-	q := s.DB.WithContext(ctx).Model(&domain.Verification{})
+type VerificationLabels struct {
+	ApplicantNickname string `json:"applicant_nickname,omitempty"`
+	SchoolName        string `json:"school_name,omitempty"`
+	CampusName        string `json:"campus_name,omitempty"`
+}
+
+type VerificationRow struct {
+	domain.Verification
+	VerificationLabels
+}
+
+func adminVerifications(db *gorm.DB) *gorm.DB {
+	return db.Table("verifications v").
+		Select("v.*, u.nickname AS applicant_nickname, s.name AS school_name, c.name AS campus_name").
+		Joins("LEFT JOIN users u ON u.id = v.user_id").
+		Joins("LEFT JOIN schools s ON s.id = v.school_id").
+		Joins("LEFT JOIN campuses c ON c.id = v.campus_id AND c.school_id = v.school_id")
+}
+
+func (s *Service) VerificationQueue(ctx context.Context, status string, limit, offset int) ([]VerificationRow, error) {
+	q := adminVerifications(s.DB.WithContext(ctx))
 	if status != "" {
-		q = q.Where("status=?", status)
+		q = q.Where("v.status=?", status)
 	}
-	out := make([]domain.Verification, 0)
-	err := q.Order("created_at,id").Limit(limit).Offset(offset).Find(&out).Error
+	out := make([]VerificationRow, 0)
+	err := q.Order("v.created_at,v.id").Limit(limit).Offset(offset).Find(&out).Error
 	return out, err
 }

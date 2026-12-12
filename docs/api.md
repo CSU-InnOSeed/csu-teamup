@@ -114,7 +114,7 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | POST `/auth/login` | `username, password`，进入独立身份域 |
 | POST `/auth/password`、`/auth/refresh`、`/auth/logout` | 修改密码传 `current_password, new_password`；刷新传 `refresh_token` |
 | GET `/overview`、`/stats` | 工作概览和基础业务指标 |
-| GET `/verification-requests` | `VERIFIER`，审核队列，默认待审 |
+| GET `/verification-requests` | `VERIFIER`，审核队列，默认待审。列表每行和审核详情顶层返回 `applicant_nickname`、`school_name`、`campus_name`，列表不返回证件姓名和学号 |
 | GET `/verification-requests/:id`、`/verification-requests/:id/assets/:asset_id` | `VERIFIER`，详情及带水印的材料读取 |
 | POST `/verification-requests/:id/{approve,reject}` | `VERIFIER`，审核传 `version, reason?, valid_until?`；退回必填原因 |
 | POST `/users/:id/revoke-verification` | `VERIFIER`，须传 `reason` |

@@ -34,6 +34,7 @@ type documentFields struct {
 }
 
 type VerificationView struct {
+	VerificationLabels
 	Verification domain.Verification `json:"verification"`
 	Document     documentFields      `json:"document"`
 	Assets       []string            `json:"asset_ids"`
@@ -103,14 +104,15 @@ func (s *Service) checkSchoolChange(tx *gorm.DB, user, school shared.ID) error {
 
 func (s *Service) VerificationDetail(ctx context.Context, admin, user, id shared.ID) (VerificationView, error) {
 	db := s.DB.WithContext(ctx)
-	var v domain.Verification
-	q := db.Where("id=?", id)
+	var row VerificationRow
+	q := adminVerifications(db)
 	if admin == 0 {
-		q = q.Where("user_id=?", user)
+		q = db.Table("verifications v").Select("v.*").Where("v.user_id=?", user)
 	}
-	if err := q.Take(&v).Error; err != nil {
+	if err := q.Take(&row, "v.id=?", id).Error; err != nil {
 		return VerificationView{}, storage.Missing(err)
 	}
+	v := row.Verification
 	if admin != 0 {
 		if err := s.Governance.Audit(db, admin, "read_verification", id, ""); err != nil {
 			return VerificationView{}, err
@@ -127,7 +129,7 @@ func (s *Service) VerificationDetail(ctx context.Context, admin, user, id shared
 		}
 	}
 	assets, err := s.Bindings.AssetIDs(db, assetdomain.AssetVerification, v.ID)
-	return VerificationView{Verification: v, Document: info, Assets: assets}, err
+	return VerificationView{VerificationLabels: row.VerificationLabels, Verification: v, Document: info, Assets: assets}, err
 }
 
 func (s *Service) MyVerification(ctx context.Context, user shared.ID) (map[string]any, error) {
