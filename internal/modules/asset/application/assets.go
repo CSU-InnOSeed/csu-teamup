@@ -77,45 +77,45 @@ func (s *Service) Upload(ctx context.Context, user shared.ID, purpose string, bo
 	return a, nil
 }
 
-func (s *Service) Asset(ctx context.Context, user, id, contextID shared.ID) (domain.File, error) {
+func (s *Service) ReadableAsset(ctx context.Context, user, id, contextID shared.ID) (domain.Asset, error) {
 	db := s.DB.WithContext(ctx)
 	var a domain.Asset
 	if err := db.Take(&a, "id = ? AND ready AND (delete_after IS NULL OR delete_after > ?)", id, shared.Now()).Error; err != nil {
-		return domain.File{}, storage.Missing(err)
+		return domain.Asset{}, storage.Missing(err)
 	}
 	if a.ParentID == 0 {
 		if user == 0 || a.OwnerID != user {
-			return domain.File{}, shared.ErrMissing
+			return domain.Asset{}, shared.ErrMissing
 		}
 	} else {
 		switch a.Purpose {
 		case domain.AssetVerification, domain.AssetReport:
 			if user == 0 || a.OwnerID != user {
-				return domain.File{}, shared.ErrMissing
+				return domain.Asset{}, shared.ErrMissing
 			}
 		case domain.AssetRecruitment:
 			r, _, err := s.Recruitment.Readable(db, user, a.ParentID)
 			if err != nil {
-				return domain.File{}, err
+				return domain.Asset{}, err
 			}
 			if r.ActivityStatus != "ACTIVE" {
-				return domain.File{}, shared.ErrMissing
+				return domain.Asset{}, shared.ErrMissing
 			}
 		case domain.AssetContact:
 			if _, err := s.Recruitment.ContactAccess(db, user, a.ParentID); err != nil {
-				return domain.File{}, err
+				return domain.Asset{}, err
 			}
 		case domain.AssetAvatar:
 			if user != a.OwnerID {
 				if _, err := s.Recruitment.PublicProfile(ctx, user, a.OwnerID, contextID); err != nil {
-					return domain.File{}, err
+					return domain.Asset{}, err
 				}
 			}
 		default:
-			return domain.File{}, shared.ErrMissing
+			return domain.Asset{}, shared.ErrMissing
 		}
 	}
-	return s.FetchAsset(ctx, a)
+	return a, nil
 }
 
 func (s *Service) FetchAsset(ctx context.Context, a domain.Asset) (domain.File, error) {

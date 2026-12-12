@@ -53,14 +53,22 @@ func (f *RecruitmentFields) Validate(category string, published, previousDeadlin
 	default:
 		return shared.ErrInvalid
 	}
-	if f.Deadline.IsZero() {
-		f.Deadline = published.AddDate(0, 0, 7)
-		if f.StartAt != nil {
-			f.Deadline = *f.StartAt
+	limit := published.AddDate(0, 0, 90)
+	if f.EndAt != nil {
+		if !f.EndAt.After(now) {
+			return shared.Problem(422, "invalid_end_at")
+		}
+		if f.EndAt.Before(limit) {
+			limit = *f.EndAt
 		}
 	}
-	if (!f.Deadline.Equal(previousDeadline) && !f.Deadline.After(now)) || f.Deadline.After(published.AddDate(0, 0, 90)) ||
-		(f.StartAt != nil && f.Deadline.After(*f.StartAt)) {
+	if f.Deadline.IsZero() {
+		f.Deadline = limit
+		if f.EndAt == nil {
+			f.Deadline = published.AddDate(0, 0, 7)
+		}
+	}
+	if (!f.Deadline.Equal(previousDeadline) && !f.Deadline.After(now)) || f.Deadline.After(limit) {
 		return shared.Problem(422, "invalid_deadline")
 	}
 	return nil

@@ -12,6 +12,7 @@ import (
 	accounthttp "csu-teamup/internal/modules/account/interfaces/http"
 	assethttp "csu-teamup/internal/modules/asset/interfaces/http"
 	campushttp "csu-teamup/internal/modules/campus/interfaces/http"
+	chathttp "csu-teamup/internal/modules/chat/interfaces/http"
 	governancehttp "csu-teamup/internal/modules/governance/interfaces/http"
 	notificationhttp "csu-teamup/internal/modules/notification/interfaces/http"
 	recruitmenthttp "csu-teamup/internal/modules/recruitment/interfaces/http"
@@ -61,6 +62,8 @@ func (a *Server) Router() (*gin.Engine, error) {
 	accounthttp.RegisterStudent(api, student, a.Modules.Account, middleware)
 	campushttp.RegisterStudent(api, student, a.Modules.Campus)
 	recruitmenthttp.RegisterStudent(api, student, a.Modules.Recruitment)
+	chathttp.RegisterStudent(student, a.Modules.Chat)
+	chathttp.RegisterWebSocket(api, a.Modules.Chat, a.Modules.ChatHub, a.Origins)
 	assethttp.RegisterStudent(api, student, a.Modules.Asset)
 	notificationhttp.RegisterStudent(student, a.Modules.Notification)
 	governancehttp.RegisterStudent(api, student, a.Modules.Governance, middleware)
@@ -108,8 +111,9 @@ func (a *Server) cors(c *gin.Context) {
 		c.Header("Vary", "Origin")
 		if slices.Contains(a.Origins, origin) {
 			c.Header("Access-Control-Allow-Origin", origin)
+			c.Header("Access-Control-Allow-Credentials", "true")
 			c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
-			c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
+			c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Session-Mode")
 			c.Header("Access-Control-Expose-Headers", "X-Request-ID, Retry-After")
 		} else if c.Request.Method == http.MethodOptions {
 			transport.Fail(c, shared.ErrForbidden)

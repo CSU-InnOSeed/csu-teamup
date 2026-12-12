@@ -1,6 +1,6 @@
 # 后端接口
 
-学生端使用 `/api/v1`，管理端使用 `/admin/api/v1`。正文为 UTF-8 JSON，文件上传使用 multipart。两端使用各自的 `Authorization: Bearer <access_token>`，刷新时提交 refresh token。雪花 ID 一律使用十进制 JSON 字符串，状态、版本和数量使用对应 JSON 类型，时间使用带时区的 RFC3339。成功返回 JSON 或 204，失败返回 `{"code":"...","request_id":"..."}`。429 响应的 `Retry-After` 是秒数。普通列表用 `limit` 和 `offset`，默认 20 条、最多 50 条，发现用 `limit` 和 `cursor`。
+学生端使用 `/api/v1`，管理端使用 `/admin/api/v1`。正文为 UTF-8 JSON，文件上传使用 multipart。两端使用各自的 `Authorization: Bearer <access_token>`，刷新时提交 refresh token。雪花 ID 一律使用十进制 JSON 字符串，状态、版本和数量使用对应 JSON 类型，时间使用带时区的 RFC3339；后端可能返回 `Z` 或服务器本地偏移（如 `+08:00`），客户端应按绝对时刻解析并按业务时区 `Asia/Shanghai` 展示。成功返回 JSON 或 204，失败返回 `{"code":"...","request_id":"..."}`。429 响应的 `Retry-After` 是秒数。普通列表用 `limit` 和 `offset`，默认 20 条、最多 50 条，发现用 `limit` 和 `cursor`。
 
 ## 学生端
 
@@ -22,12 +22,13 @@
 | POST `/me/deletion-request` | `email` 或 `phone` 二选一，另传 `challenge_id, code, confirmed`，立即冻结账号并进入清理流程 |
 | GET `/cities`、`/schools?q=`、`/schools/:id/campuses`、`/categories` | 公共字典 |
 | POST `/school-suggestions` | `school, campus?, city` |
+| GET `/school-suggestions/:id` | 仅申请人可查。通知 `SCHOOL_SUGGESTION_RESOLVED` 的 `reference_id` 对应申请 ID，返回原申请、状态和 `resolution`。 |
 | GET `/me/verification` | 本人当前身份、审核状态和历史轮次 |
 | POST `/verification-requests` | `school_id, campus_id, name, student_no, asset_ids, consent_version, note?, card_expires_at?` |
 | GET `/verification-requests/:id` | 仅本人，包含提交的结构化资料与受控图片 ID |
 | POST `/verification-requests/:id/withdraw` | `version` |
 | POST `/assets?purpose=VERIFICATION` | multipart 的首个字段为 `file`。目的还可选 `AVATAR, RECRUITMENT, CONTACT, REPORT` |
-| GET `/assets/:id/content?context=` | 根据上传目的检查当前访问权限；读取他人的头像时传招募上下文 ID |
+| GET `/assets/:id/content?context=` | 根据上传目的检查当前访问权限；读取他人的头像时传招募上下文 ID。已绑定头像和招募图片支持私有缓存，每次重新鉴权后按 `If-None-Match` 返回 304 或图片内容，其余图片保持 `no-store`。 |
 | GET `/me/drafts` / POST `/me/drafts` | 本人草稿列表／新建。请求为 `{"payload":{...}}`，支持不完整招募字段 |
 | PATCH / DELETE `/me/drafts/:id` | PATCH 传 `version, payload`，DELETE 传 `version` |
 | GET `/recruitments` | 发现，见下方筛选参数 |
@@ -49,6 +50,14 @@
 | GET `/me/applications` | 个人申请，支持 `status`，包含当前成员关系 |
 | GET `/notifications` / `/notifications/unread-count` | `filter=all\|unread\|pending`；待处理与已读独立 |
 | POST `/notifications/:id/read` / `/notifications/read-all` | 标记已读，204 |
+| POST `/recruitments/:id/conversations` | 发起或复用与招募发起人的私聊；首次 201，已有 200 |
+| GET `/me/conversations` | 私聊会话列表，`limit/offset`，按最后活动倒序 |
+| GET `/me/conversations/unread-count` | 未读消息数和未读会话数 |
+| GET `/conversations/:id` | 参与者读取会话和对方资料 |
+| GET `/conversations/:id/messages` | 历史消息，`before_id` 向旧翻页、`after_id` 增量同步；`limit` 默认 30、最大 100 |
+| POST `/conversations/:id/messages` | `body, client_id?`；正文 1–2000 字符，相同 `client_id` 重试幂等 |
+| POST `/conversations/:id/read` | 可选 `message_id`，空表示读到最新；只前进不后退，204 |
+| POST `/chat/ws-ticket` | 换取 60 秒一次性 WebSocket ticket，返回 `ticket, expires_in` |
 | GET `/users/:id/profile?context=` | 传可访问的招募 ID，按作者、成员或申请上下文授权 |
 | POST `/reports` | `object_type=RECRUITMENT\|USER\|CONTACT, object_id, context_id?, reason, description, asset_ids?`。理由为 `FRAUD, HARASSMENT, FEES, PRIVACY, OTHER` |
 | GET `/me/reports`、`/me/reports/:id` | 本人举报及处理结果 |
@@ -57,6 +66,14 @@
 | POST `/events/batch` | `events` 最多 20 条，每条为 `id`（UUID）、`type`、`reference_id`、`channel?`。支持 discovery_view、recruitment_view、notification_opened、contact_opened、contact_copied |
 
 加入、审批、转让等写操作支持 `Idempotency-Key`。相同操作、对象、用户和键若对应不同请求体会返回 409。响应超时后以原请求体和原键重试，也可先查我的申请或成员状态。
+
+### 私聊与 WebSocket
+
+只有能读取该招募的学生可以对其发起人与自己的一对一会话；发起人不能给自己发起会话，非参与者读取会话或消息返回 404。会话按 `recruitment_id + 双方账号` 唯一，重复发起复用已有会话。会话建立后即使招募关闭、结束或下架，双方仍可查看历史和发送消息；新会话仍要求当前可读。发起人的账号被禁用或注销时统一返回 404。
+
+消息正文 1–2000 字符。`client_id` 由客户端生成（建议 UUID），同一发送者在同一会话内重复提交相同 `client_id` 只落一条，用于网络超时后的安全重试。`GET /conversations/:id/messages` 默认返回最新 30 条，`before_id` 取更早一页，`after_id` 取指定 ID 之后的新消息，两者不能同时传；返回 `{"items":[...],"has_more":bool}`，消息按 ID 升序。发送成功会推进发送者自己的已读游标；未读数由收件人自己的已读游标实时计算。
+
+WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手设置 `Authorization`，所以先 `POST /chat/ws-ticket` 获取 60 秒有效、使用一次即失效的 ticket，再连接 `wss://<host>/api/v1/chat/ws?ticket=<ticket>`。连接后依次可能收到 `connected`、`message.created`、`conversation.created`、`conversation.read` 事件。断线、切换标签页或切换到其他实例后必须用 `after_id` 补齐，不能把 WebSocket 当作可靠投递。多实例部署时连接只存在于当前进程，收到通知的实例不一定是写库实例；建议连接建立后立即同步，并每 30–60 秒兜底同步。完整字段、缓存与 Dexie.js 前端参考实现见 [私聊与前端缓存](chat.md)。
 
 ### 发现页定位与筛选
 
@@ -112,11 +129,11 @@
 | GET/POST `/cities`、`/schools`，GET `/schools/:id/campuses`，POST `/campuses` | `MODERATOR` 或 `SYSTEM`，写入传 `name, enabled`，校区额外传 `school_id, city_id` |
 | PATCH `/{cities,schools,campuses}/:id`，GET `/campuses/:id/impact` | 同字典权限，城市纠错先读影响再传 `confirm_city_change: true` |
 | GET `/categories`、PATCH `/categories/:code` | 同字典权限，写入传 `name, enabled` |
-| GET `/school-suggestions`、POST `/school-suggestions/:id/resolve` | 同字典权限，处理须填 `resolution` |
+| GET `/school-suggestions`、POST `/school-suggestions/:id/resolve` | 同字典权限，列表可按 `status=OPEN` 或 `RESOLVED` 筛选。处理时仅回复传 `resolution`（1–300 字），核实补录传 `mapping: {school, campus, city}`（各 1–100 字），二选一。复用同名记录，新增并启用缺失项，停用项或同校区城市冲突返回 409。字典更新、结案、审计与通知同事务提交，不授予校园认证。 |
 | GET `/audit`、`/audit/mine` | 全局审计需 `SYSTEM`，其他管理员可查本人记录 |
 | GET `/jobs/assets`、POST `/jobs/assets/:id/retry` | `SYSTEM`，失败的对象清理及手动重试 |
 | GET/PUT `/policy` | `SYSTEM`，提交完整设置和当前 `version`，认证期限、超时和容量的改动只用于新记录 |
 | GET/POST `/admins`、PATCH `/admins/:id` | `SYSTEM`，查询、创建或停用管理员；创建传 `username, password`，状态修改传 `enabled` |
 | GET `/admins/:id/roles`、PUT/DELETE `/admins/:id/roles/:role` | `SYSTEM`，查看权限定义、授予或撤销角色 |
 
-站内通知和业务在同一 PostgreSQL 事务落库，前端轮询即可读取。Redis 只缓存公共分类字典，队伍访问、联系人读取和校园认证资格始终查询业务库。
+站内通知和业务在同一 PostgreSQL 事务落库，前端轮询即可读取。私聊消息同样先写 PostgreSQL，WebSocket 只推送增量。Redis 只缓存公共分类字典、限流窗口和短时私聊 ticket，队伍访问、联系人读取和校园认证资格始终查询业务库。

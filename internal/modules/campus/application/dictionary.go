@@ -178,7 +178,8 @@ type SuggestionInput struct {
 }
 
 func (s *Service) SuggestSchool(ctx context.Context, user shared.ID, in SuggestionInput) (domain.SchoolSuggestion, error) {
-	if !shared.ValidLength(strings.TrimSpace(in.School), 1, 100) || !shared.ValidLength(strings.TrimSpace(in.Campus), 0, 100) || !shared.ValidLength(strings.TrimSpace(in.City), 1, 100) {
+	in.School, in.Campus, in.City = strings.TrimSpace(in.School), strings.TrimSpace(in.Campus), strings.TrimSpace(in.City)
+	if !shared.ValidLength(in.School, 1, 100) || !shared.ValidLength(in.Campus, 0, 100) || !shared.ValidLength(in.City, 1, 100) {
 		return domain.SchoolSuggestion{}, shared.ErrInvalid
 	}
 	if err := s.Limiter.Limit(ctx, "suggestion:"+shared.Number(user), 24*time.Hour, 10); err != nil {
@@ -188,23 +189,59 @@ func (s *Service) SuggestSchool(ctx context.Context, user shared.ID, in Suggesti
 	return row, s.DB.WithContext(ctx).Create(&row).Error
 }
 
-func (s *Service) Suggestions(ctx context.Context, limit, offset int) ([]domain.SchoolSuggestion, error) {
+func (s *Service) MySuggestion(ctx context.Context, user, id shared.ID) (domain.SchoolSuggestion, error) {
+	var row domain.SchoolSuggestion
+	err := s.DB.WithContext(ctx).Take(&row, "id=? AND user_id=?", id, user).Error
+	return row, storage.Missing(err)
+}
+
+func (s *Service) Suggestions(ctx context.Context, status string, limit, offset int) ([]domain.SchoolSuggestion, error) {
+	q := s.DB.WithContext(ctx)
+	if status != "" {
+		if !shared.OneOf(status, "OPEN", "RESOLVED") {
+			return nil, shared.ErrInvalid
+		}
+		q = q.Where("status=?", status)
+	}
 	rows := make([]domain.SchoolSuggestion, 0)
-	err := s.DB.WithContext(ctx).Order("id DESC").Limit(limit).Offset(offset).Find(&rows).Error
+	err := q.Order("id DESC").Limit(limit).Offset(offset).Find(&rows).Error
 	return rows, err
 }
 
-func (s *Service) ResolveSuggestion(ctx context.Context, admin, id shared.ID, resolution string) error {
-	if !shared.ValidLength(strings.TrimSpace(resolution), 1, 300) {
+type SuggestionDecision struct {
+	Resolution string           `json:"resolution"`
+	Mapping    *SuggestionInput `json:"mapping"`
+}
+
+func (s *Service) ResolveSuggestion(ctx context.Context, admin, id shared.ID, in SuggestionDecision) error {
+	resolution := strings.TrimSpace(in.Resolution)
+	if in.Mapping != nil {
+		m := in.Mapping
+		m.School, m.Campus, m.City = strings.TrimSpace(m.School), strings.TrimSpace(m.Campus), strings.TrimSpace(m.City)
+		if !shared.ValidLength(m.School, 1, 100) || !shared.ValidLength(m.Campus, 1, 100) || !shared.ValidLength(m.City, 1, 100) || resolution != "" {
+			return shared.ErrInvalid
+		}
+		resolution = "已核实学校及校区：" + m.School + " · " + m.Campus + "（" + m.City + "）。请前往校园认证选择该校区。"
+	} else if !shared.ValidLength(resolution, 1, 300) {
 		return shared.ErrInvalid
 	}
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if in.Mapping != nil {
+			if err := tx.Exec(storage.IdentityWriteLock).Error; err != nil {
+				return err
+			}
+		}
 		var r domain.SchoolSuggestion
 		if err := storage.Lock(tx, &r, id); err != nil {
 			return err
 		}
 		if r.Status != "OPEN" {
 			return shared.ErrState
+		}
+		if in.Mapping != nil {
+			if err := s.ensureSuggestionMapping(tx, admin, *in.Mapping); err != nil {
+				return err
+			}
 		}
 		if err := tx.Model(&r).Updates(map[string]any{"status": "RESOLVED", "resolution": resolution}).Error; err != nil {
 			return err
@@ -214,4 +251,42 @@ func (s *Service) ResolveSuggestion(ctx context.Context, admin, id shared.ID, re
 		}
 		return s.Notification.Notify(tx, r.UserID, "SCHOOL_SUGGESTION_RESOLVED", id, 0)
 	})
+}
+
+// Caller holds IdentityWriteLock. Never re-enable or remap an existing entry here.
+func (s *Service) ensureSuggestionMapping(tx *gorm.DB, admin shared.ID, m SuggestionInput) error {
+	ensure := func(query *gorm.DB, resource string, row any, id *shared.ID, enabled *bool) error {
+		found := query.Limit(1).Find(row)
+		if found.Error != nil {
+			return found.Error
+		}
+		if found.RowsAffected > 0 {
+			if !*enabled {
+				return shared.Problem(409, "suggestion_entry_disabled")
+			}
+			return nil
+		}
+		*id = s.ID()
+		if err := writeDictionary(tx, 0, row); err != nil {
+			return err
+		}
+		return s.Governance.Audit(tx, admin, "dictionary_"+resource, *id, "")
+	}
+	school := domain.School{Name: m.School, Enabled: true}
+	if err := ensure(tx.Where("name=?", m.School), "schools", &school, &school.ID, &school.Enabled); err != nil {
+		return err
+	}
+	city := domain.City{Name: m.City, Enabled: true}
+	if err := ensure(tx.Where("name=?", m.City), "cities", &city, &city.ID, &city.Enabled); err != nil {
+		return err
+	}
+	campus := domain.Campus{Name: m.Campus, SchoolID: school.ID, CityID: city.ID, Enabled: true}
+	match := tx.Where("school_id=? AND name=?", school.ID, m.Campus)
+	if err := ensure(match, "campuses", &campus, &campus.ID, &campus.Enabled); err != nil {
+		return err
+	}
+	if campus.CityID != city.ID {
+		return shared.Problem(409, "suggestion_city_conflict")
+	}
+	return nil
 }

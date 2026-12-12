@@ -31,6 +31,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/bwmarrin/snowflake"
 	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
 )
 
 var testConfig = flag.String("teamup.test-config", "", "YAML configuration for disposable integration services")
@@ -182,6 +183,15 @@ func TestStudentAndAdminJourney(t *testing.T) {
 		t.Helper()
 		check(w, status)
 		var v map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	array := func(w *httptest.ResponseRecorder, status int) []map[string]any {
+		t.Helper()
+		check(w, status)
+		var v []map[string]any
 		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
 			t.Fatal(err)
 		}
@@ -370,6 +380,55 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	unverifiedUsername := "student4"
 	unverifiedEmail := "student4@example.com"
 	unverified := login(4)["access_token"].(string)
+	t.Run("school suggestion", func(t *testing.T) {
+		submit := func() string {
+			return object(hit("POST", student+"/school-suggestions", unverified, "", map[string]any{"school": " 补录大学 ", "campus": "南校区", "city": "测试市"}), 201)["id"].(string)
+		}
+		id := submit()
+		path := "/school-suggestions/" + id
+		check(hit("GET", student+path, first, "", nil), 404)
+		check(hit("GET", admin+"/school-suggestions?status=OPEN", ops, "", nil), 200)
+		mapping := map[string]any{"school": "补录大学", "campus": "南校区", "city": "测试市"}
+		decision := map[string]any{"mapping": mapping}
+		check(hit("POST", admin+path+"/resolve", ops, "", decision), 204)
+		check(hit("POST", admin+path+"/resolve", ops, "", decision), 409)
+		result := object(hit("GET", student+path, unverified, "", nil), 200)
+		if result["status"] != "RESOLVED" || !strings.Contains(result["resolution"].(string), "南校区") {
+			t.Fatal(result)
+		}
+		notices := array(hit("GET", student+"/notifications", unverified, "", nil), 200)
+		if len(notices) == 0 || notices[0]["reference_id"] != id || notices[0]["type"] != "SCHOOL_SUGGESTION_RESOLVED" {
+			t.Fatal(notices)
+		}
+		schools := array(hit("GET", student+"/schools?q=补录大学", unverified, "", nil), 200)
+		if len(schools) != 1 {
+			t.Fatal(schools)
+		}
+		campuses := array(hit("GET", student+"/schools/"+schools[0]["id"].(string)+"/campuses", unverified, "", nil), 200)
+		if len(campuses) != 1 || campuses[0]["city_id"] != city {
+			t.Fatal(campuses)
+		}
+		nextPath := "/school-suggestions/" + submit()
+		next := admin + nextPath + "/resolve"
+		check(hit("POST", next, ops, "", map[string]any{"mapping": mapping, "resolution": "冲突操作"}), 422)
+		check(hit("POST", admin+"/cities", ops, "", map[string]any{"name": "停用市", "enabled": false}), 201)
+		mapping["city"] = "停用市"
+		check(hit("POST", next, ops, "", decision), 409)
+		mapping["city"] = "冲突市"
+		check(hit("POST", next, ops, "", decision), 409)
+		var n int64
+		if err := db.Table("cities").Where("name=?", "冲突市").Count(&n).Error; err != nil || n != 0 {
+			t.Fatal("conflict did not roll back", err)
+		}
+		check(hit("POST", next, ops, "", map[string]any{"resolution": "请核对城市"}), 204)
+		reply := object(hit("GET", student+nextPath, unverified, "", nil), 200)
+		if reply["resolution"] != "请核对城市" {
+			t.Fatal(reply)
+		}
+		if rows := array(hit("GET", admin+"/school-suggestions?status=OPEN", ops, "", nil), 200); len(rows) != 0 {
+			t.Fatal(rows)
+		}
+	})
 	// Registered accounts already have a login email; the legacy bind path is
 	// rejected instead of silently replacing it.
 	check(hit("POST", student+"/auth/email-challenges", unverified, "", map[string]any{"email": "other-legacy@example.com", "purpose": "bind"}), 409)
@@ -414,9 +473,22 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	approve(second, "000004", school, campus, true)
 	approve(unverified, "000002", school, campus, false)
 	approve(otherOwner, "000005", otherSchool, otherCampus, true)
+	avatar := upload(owner, "AVATAR")
+	avatarPath := student + "/assets/" + avatar + "/content"
+	preview := hit("GET", avatarPath, owner, "", nil)
+	check(preview, 200)
+	if !strings.Contains(preview.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal("unbound upload cached")
+	}
+	avatarUpdate := hit("PATCH", student+"/me", owner, "", map[string]any{"avatar_id": avatar})
+	if avatarUpdate.Code != 200 {
+		check(avatarUpdate, 204)
+	}
+	photo := upload(owner, "RECRUITMENT")
 	qr := upload(owner, "CONTACT")
 	publish := map[string]any{
-		"category": "SPORT", "title": "周末球场约球", "description": "周末到学校运动场一起踢足球。",
+		"asset_ids": []string{photo},
+		"category":  "SPORT", "title": "周末球场约球", "description": "周末到学校运动场一起踢足球。",
 		"time_type": "FLEXIBLE", "time_note": "周末等大家到齐后协调开场时间",
 		"location_type": "OFFLINE", "location": "学校运动场", "capacity": 2,
 		"visibility": "SCHOOL", "join_mode": "DIRECT", "fee_type": "FREE",
@@ -432,6 +504,36 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	}
 	id := direct["id"].(string)
 	recruitment := student + "/recruitments/" + id
+	delete(publish, "asset_ids")
+	t.Run("private image revalidation", func(t *testing.T) {
+		for _, path := range []string{avatarPath + "?context=" + id, student + "/assets/" + photo + "/content"} {
+			image := hit("GET", path, first, "", nil)
+			check(image, 200)
+			tag := image.Header().Get("ETag")
+			if tag == "" || image.Body.Len() == 0 || image.Header().Get("Cache-Control") != "private, no-cache, must-revalidate" {
+				t.Fatal(image.Header())
+			}
+			revalidate := func(token, validator string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest("GET", path, nil)
+				req.Header.Set("Authorization", "Bearer "+token)
+				req.Header.Set("If-None-Match", validator)
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, req)
+				return w
+			}
+			same := revalidate(first, tag)
+			check(same, 304)
+			if same.Body.Len() != 0 || same.Header().Get("ETag") != tag {
+				t.Fatal("unexpected 304 response")
+			}
+			check(revalidate(first, `"different"`), 200)
+			denied := revalidate(unverified, tag)
+			check(denied, 404)
+			if denied.Header().Get("ETag") != "" {
+				t.Fatal("validator leaked to unauthorized caller")
+			}
+		}
+	})
 	check(hit("GET", recruitment, "", "", nil), 404)
 	check(hit("GET", recruitment, unverified, "", nil), 404)
 	check(hit("GET", recruitment, first, "", nil), 200)
@@ -469,7 +571,11 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	if err := db.Model(&recruitmentdomain.Membership{}).Where("recruitment_id=? AND left_at IS NULL", id).Count(&memberCount).Error; err != nil || memberCount != 2 {
 		t.Fatalf("unexpected member count %d: %v", memberCount, err)
 	}
-	check(hit("GET", student+"/assets/"+qr+"/content", winner, "", nil), 200)
+	contactImage := hit("GET", student+"/assets/"+qr+"/content", winner, "", nil)
+	check(contactImage, 200)
+	if contactImage.Header().Get("ETag") != "" || !strings.Contains(contactImage.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal("contact must not be cached")
+	}
 	check(hit("POST", recruitment+"/leave", winner, "leave", nil), 204)
 	check(hit("GET", student+"/assets/"+qr+"/content", winner, "", nil), 404)
 
@@ -478,6 +584,142 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	publish["contacts"] = []any{map[string]any{"type": "QQ_GROUP", "value": "123456"}}
 	publicID := object(hit("POST", student+"/recruitments", owner, "publish-application", publish), 201)["id"].(string)
 	otherID := object(hit("POST", student+"/recruitments", otherOwner, "publish-other-city", publish), 201)["id"].(string)
+
+	// Private chat: a student who can read a recruitment may message its owner
+	// before applying. A conversation is unique per recruitment and pair.
+	chatOwnerID := object(hit("GET", student+"/me", owner, "", nil), 200)["account"].(map[string]any)["id"].(string)
+	check(hit("POST", student+"/recruitments/"+id+"/conversations", owner, "", nil), 422)
+	check(hit("POST", student+"/recruitments/"+id+"/conversations", unverified, "", nil), 404)
+	opened := object(hit("POST", student+"/recruitments/"+id+"/conversations", first, "", nil), 201)
+	conversationID := opened["id"].(string)
+	if opened["recruitment_id"] != id || opened["peer"].(map[string]any)["id"] != chatOwnerID {
+		t.Fatalf("unexpected conversation: %v", opened)
+	}
+	originalTitle := opened["recruitment_title"].(string)
+	const renamedTitle = "周末球场临时改名"
+	if err := db.Exec("UPDATE recruitments SET title=? WHERE id=?", renamedTitle, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	checkChatTitle := func(want string) {
+		t.Helper()
+		detail := object(hit("GET", student+"/conversations/"+conversationID, first, "", nil), 200)
+		list := array(hit("GET", student+"/me/conversations", owner, "", nil), 200)
+		if detail["recruitment_title"] != want || len(list) != 1 || list[0]["recruitment_title"] != want {
+			t.Fatalf("expected chat title %q, got detail=%v list=%v", want, detail, list)
+		}
+	}
+	checkChatTitle(renamedTitle)
+	reopened := object(hit("POST", student+"/recruitments/"+id+"/conversations", first, "", nil), 200)
+	if reopened["recruitment_title"] != renamedTitle {
+		t.Fatal("reused conversation returned stale title")
+	}
+	// Simulate a missing recruitment without deleting the shared test fixture.
+	if err := db.Exec("UPDATE chat_conversations SET recruitment_id=1 WHERE id=?", conversationID).Error; err != nil {
+		t.Fatal(err)
+	}
+	checkChatTitle(originalTitle)
+	if err := db.Exec("UPDATE chat_conversations SET recruitment_id=? WHERE id=?", id, conversationID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE recruitments SET title=? WHERE id=?", originalTitle, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if reopened["id"] != conversationID {
+		t.Fatal("conversation was not reused")
+	}
+	check(hit("GET", student+"/conversations/"+conversationID, second, "", nil), 404)
+	check(hit("GET", student+"/conversations/"+conversationID+"/messages", second, "", nil), 404)
+	check(hit("POST", student+"/conversations/"+conversationID+"/messages", second, "", map[string]any{"body": "x"}), 404)
+	check(hit("POST", student+"/conversations/"+conversationID+"/messages", first, "", map[string]any{"body": "   "}), 422)
+	firstMessage := object(hit("POST", student+"/conversations/"+conversationID+"/messages", first, "", map[string]any{
+		"body": "你好，周末还缺人吗？", "client_id": "client-1",
+	}), 201)
+	firstMessageID := firstMessage["id"].(string)
+	replayed := object(hit("POST", student+"/conversations/"+conversationID+"/messages", first, "", map[string]any{
+		"body": "你好，周末还缺人吗？", "client_id": "client-1",
+	}), 201)
+	if replayed["id"] != firstMessageID {
+		t.Fatal("client_id did not make the message send idempotent")
+	}
+	unread := object(hit("GET", student+"/me/conversations/unread-count", owner, "", nil), 200)
+	if unread["messages"].(float64) != 1 || unread["conversations"].(float64) != 1 {
+		t.Fatalf("unexpected owner unread: %v", unread)
+	}
+	unread = object(hit("GET", student+"/me/conversations/unread-count", first, "", nil), 200)
+	if unread["messages"].(float64) != 0 {
+		t.Fatalf("unexpected sender unread: %v", unread)
+	}
+	if items := array(hit("GET", student+"/me/conversations", owner, "", nil), 200); len(items) != 1 || items[0]["unread_count"].(float64) != 1 {
+		t.Fatalf("unexpected owner conversations: %v", items)
+	}
+	history := object(hit("GET", student+"/conversations/"+conversationID+"/messages", owner, "", nil), 200)
+	if items := history["items"].([]any); len(items) != 1 || items[0].(map[string]any)["id"] != firstMessageID || items[0].(map[string]any)["body"] != "你好，周末还缺人吗？" {
+		t.Fatalf("unexpected chat history: %v", history)
+	}
+	reply := object(hit("POST", student+"/conversations/"+conversationID+"/messages", owner, "", map[string]any{
+		"body": "还缺一位，欢迎来。", "client_id": "reply-1",
+	}), 201)
+	replyID := reply["id"].(string)
+	unread = object(hit("GET", student+"/me/conversations/unread-count", owner, "", nil), 200)
+	if unread["messages"].(float64) != 0 {
+		t.Fatalf("sending did not advance owner cursor: %v", unread)
+	}
+	page := object(hit("GET", student+"/conversations/"+conversationID+"/messages?after_id="+firstMessageID, first, "", nil), 200)
+	if items := page["items"].([]any); len(items) != 1 || items[0].(map[string]any)["id"] != replyID || page["has_more"] != false {
+		t.Fatalf("unexpected incremental page: %v", page)
+	}
+	unread = object(hit("GET", student+"/me/conversations/unread-count", first, "", nil), 200)
+	if unread["messages"].(float64) != 1 {
+		t.Fatalf("unexpected peer unread: %v", unread)
+	}
+	check(hit("POST", student+"/conversations/"+conversationID+"/read", first, "", map[string]any{"message_id": replyID}), 204)
+	unread = object(hit("GET", student+"/me/conversations/unread-count", first, "", nil), 200)
+	if unread["messages"].(float64) != 0 {
+		t.Fatalf("read did not clear unread: %v", unread)
+	}
+	view := object(hit("GET", student+"/conversations/"+conversationID, first, "", nil), 200)
+	if view["peer_last_read_message_id"] != replyID {
+		t.Fatalf("unexpected peer read cursor: %v", view)
+	}
+	view = object(hit("GET", student+"/conversations/"+conversationID, owner, "", nil), 200)
+	if view["peer_last_read_message_id"] != replyID || view["unread_count"].(float64) != 0 {
+		t.Fatalf("unexpected owner view: %v", view)
+	}
+	// The same recruitment can have one conversation per pair.
+	secondChat := object(hit("POST", student+"/recruitments/"+id+"/conversations", second, "", nil), 201)
+	if secondChat["id"] == conversationID {
+		t.Fatal("different users shared one conversation")
+	}
+	// PUBLIC recruitments can be messaged without campus verification.
+	check(hit("POST", student+"/recruitments/"+publicID+"/conversations", unverified, "", nil), 201)
+
+	// WebSocket: a short-lived ticket authenticates the handshake and new
+	// messages are pushed to connected participants.
+	chatServer := httptest.NewServer(router)
+	defer chatServer.Close()
+	ticket := object(hit("POST", student+"/chat/ws-ticket", first, "", nil), 201)["ticket"].(string)
+	wsURL := "ws" + strings.TrimPrefix(chatServer.URL, "http") + "/api/v1/chat/ws?ticket=" + url.QueryEscape(ticket)
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("websocket dial: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var event map[string]any
+	if err := conn.ReadJSON(&event); err != nil || event["type"] != "connected" {
+		t.Fatalf("unexpected websocket hello: %v (%v)", event, err)
+	}
+	pushed := object(hit("POST", student+"/conversations/"+conversationID+"/messages", first, "", map[string]any{"body": "实时推送测试", "client_id": "ws-1"}), 201)
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if err := conn.ReadJSON(&event); err != nil || event["type"] != "message.created" || event["conversation_id"] != conversationID {
+		t.Fatalf("unexpected websocket push: %v (%v)", event, err)
+	}
+	if pushed["id"] != event["message"].(map[string]any)["id"] {
+		t.Fatalf("websocket pushed a different message: %v %v", pushed, event)
+	}
+	if _, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(chatServer.URL, "http")+"/api/v1/chat/ws?ticket=invalid", nil); err == nil {
+		t.Fatal("invalid websocket ticket was accepted")
+	}
 	recruitment = student + "/recruitments/" + publicID
 	feedPath := student + "/recruitments"
 	assertFeed := func(page map[string]any, want ...string) {
@@ -498,7 +740,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	assertFeed(object(hit("GET", preferred, otherOwner, "", nil), 200), publicID, otherID)
 	check(hit("GET", feedPath+"?preferred_city_id=invalid", "", "", nil), 422)
 	pagePath := preferred + "&limit=1"
-	page := object(hit("GET", pagePath, first, "", nil), 200)
+	page = object(hit("GET", pagePath, first, "", nil), 200)
 	assertFeed(page, publicID)
 	if page["next_cursor"] != publicID {
 		t.Fatalf("first page next cursor = %v, want %s", page["next_cursor"], publicID)

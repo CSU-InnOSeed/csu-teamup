@@ -13,6 +13,7 @@ import (
 type Service struct {
 	Notification privacyContributor
 	Asset        privacyContributor
+	Chat         privacyContributor
 	Bindings     assetBindings
 	DB           *gorm.DB
 	ID           func() shared.ID
@@ -51,6 +52,7 @@ type KV interface {
 	Get(context.Context, string) (string, error)
 	Set(context.Context, string, string, int64) error
 	Delete(context.Context, string) error
+	Take(context.Context, string) (string, error)
 }
 
 type Sender interface {

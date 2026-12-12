@@ -109,6 +109,36 @@ func scopeAllows(r domain.Recruitment, i campusdomain.Identity, t time.Time) boo
 	return r.Visibility == "PUBLIC" || (i.Valid(t) && ((r.Visibility == "SCHOOL" && r.SchoolID == i.SchoolID) || (r.Visibility == "CITY" && r.CityID == i.CityID)))
 }
 
+// ReadableTitles applies the same visibility rules as Readable to a page of conversations.
+func (s *Service) ReadableTitles(tx *gorm.DB, user shared.ID, ids []shared.ID) (map[shared.ID]string, error) {
+	titles := make(map[shared.ID]string, len(ids))
+	if len(ids) == 0 {
+		return titles, nil
+	}
+	identity, err := s.Campus.Identity(tx, user)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		domain.Recruitment
+		IsMember bool
+	}
+	err = tx.Table("recruitments r").
+		Select(`r.id, r.title, r.visibility, r.school_id, r.city_id,
+			EXISTS (SELECT 1 FROM memberships m WHERE m.recruitment_id=r.id AND m.user_id=? AND m.left_at IS NULL) AS is_member`, user).
+		Where("r.id IN ? AND r.moderation_status='NORMAL'", ids).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	now := shared.Now()
+	for _, row := range rows {
+		if row.IsMember || scopeAllows(row.Recruitment, identity, now) {
+			titles[row.ID] = row.Title
+		}
+	}
+	return titles, nil
+}
+
 func (s *Service) Readable(tx *gorm.DB, user, id shared.ID) (domain.Recruitment, domain.Membership, error) {
 	var r domain.Recruitment
 	if err := tx.Take(&r, "id=? AND moderation_status='NORMAL'", id).Error; err != nil {

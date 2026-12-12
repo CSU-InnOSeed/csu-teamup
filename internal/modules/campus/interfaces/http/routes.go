@@ -26,6 +26,10 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service) {
 		items, err := s.Categories(transport.Context(c), false)
 		transport.Reply(c, 200, items, err)
 	})
+	u.GET("/school-suggestions/:id", transport.ParameterIDs("id"), func(c *gin.Context) {
+		v, err := s.MySuggestion(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"))
+		transport.Reply(c, 200, v, err)
+	})
 	u.POST("/school-suggestions", func(c *gin.Context) {
 		in, ok := transport.Body[app.SuggestionInput](c, false)
 		if ok {
@@ -133,15 +137,13 @@ func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Midd
 	})
 	d.GET("/school-suggestions", func(c *gin.Context) {
 		l, o := transport.Page(c)
-		v, err := s.Suggestions(transport.Context(c), l, o)
+		v, err := s.Suggestions(transport.Context(c), c.Query("status"), l, o)
 		transport.Reply(c, 200, v, err)
 	})
 	d.POST("/school-suggestions/:id/resolve", transport.ParameterIDs("id"), func(c *gin.Context) {
-		in, ok := transport.Body[struct {
-			Resolution string `json:"resolution"`
-		}](c, false)
+		in, ok := transport.Body[app.SuggestionDecision](c, false)
 		if ok {
-			transport.Done(c, s.ResolveSuggestion(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), in.Resolution))
+			transport.Done(c, s.ResolveSuggestion(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), in))
 		}
 	})
 }

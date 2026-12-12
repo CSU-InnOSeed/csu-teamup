@@ -10,10 +10,15 @@
 | `asset` | 上传、附件绑定、受控文件读取和清理 |
 | `notification` | 站内通知、未读数和待办 |
 | `governance` | 举报、申诉、运营策略、审计与指标 |
+| `chat` | 招募一对一站内私聊、消息持久化、已读游标、未读数和 WebSocket 推送 |
 
 模块内部的 `domain` 定义业务模型与规则，`application` 编排用例，`infrastructure` 保存该模块的数据库迁移、查询或外部适配，`interfaces/http` 注册该模块的接口。入口 `cmd/teamup` 调用 `internal/bootstrap` 手工装配，配置、数据库连接、Redis 和通用 HTTP 组件位于 `internal/platform`。
 
 跨模块用例通过调用方定义的小接口协作。招募变更、通知写入、附件绑定和注销清理需要一起提交时，会传入同一个 PostgreSQL 事务。通知待办和运营统计通过同库只读查询生成。
+
+## 私聊
+
+招募详情页可以发起与发起人的一对一站内私聊，不必先申请。消息持久化在 PostgreSQL 的 `chat_conversations`、`chat_participants` 和 `chat_messages`，未读数由每个用户自己的已读游标实时计算；同一招募下每对账号只有一条会话，`client_id` 让断线重试保持幂等。实时推送使用一次性的 WebSocket ticket，消息仍以 PostgreSQL 和 REST 同步为准；多实例部署时连接只存在于当前进程，客户端应按 `after_id` 兜底同步。接口、权限、WebSocket 事件以及 Dexie.js + 内存缓存的前端参考实现见 [私聊文档](docs/chat.md)，接口速查见 [后端接口](docs/api.md)。
 
 ## Docker Compose 测试环境
 

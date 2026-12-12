@@ -237,6 +237,11 @@ func (s *Service) completeDeletion(tx *gorm.DB, u domain.User) error {
 			return err
 		}
 	}
+	if s.Chat != nil {
+		if err := s.Chat.EraseUserData(tx, u.ID); err != nil {
+			return err
+		}
+	}
 	return tx.Model(&u).Updates(map[string]any{"status": "DELETED", "email": nil, "phone": nil, "username": nil, "password_hash": nil, "nickname": "已注销用户", "avatar_id": 0, "bio": "", "interests": nil, "skills": nil, "agreement": "", "reason": ""}).Error
 }
 

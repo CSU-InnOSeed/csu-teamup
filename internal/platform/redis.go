@@ -40,6 +40,16 @@ func (r *Redis) Delete(ctx context.Context, key string) error {
 	return r.Client.Do(ctx, r.Client.B().Del().Key(key).Build()).Error()
 }
 
+// Take atomically reads and removes a key. It is used for one-time
+// credentials such as the chat WebSocket ticket.
+func (r *Redis) Take(ctx context.Context, key string) (string, error) {
+	result, err := r.Client.Do(ctx, r.Client.B().Getdel().Key(key).Build()).ToString()
+	if rueidis.IsRedisNil(err) {
+		return "", nil
+	}
+	return result, err
+}
+
 func (r *Redis) Ping(ctx context.Context) error {
 	return r.Client.Do(ctx, r.Client.B().Ping().Build()).Error()
 }

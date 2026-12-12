@@ -5,6 +5,8 @@ import (
 	asset "csu-teamup/internal/modules/asset/application"
 	assetstore "csu-teamup/internal/modules/asset/infrastructure"
 	campus "csu-teamup/internal/modules/campus/application"
+	chat "csu-teamup/internal/modules/chat/application"
+	chatrealtime "csu-teamup/internal/modules/chat/realtime"
 	governance "csu-teamup/internal/modules/governance/application"
 	notification "csu-teamup/internal/modules/notification/application"
 	recruitment "csu-teamup/internal/modules/recruitment/application"
@@ -31,6 +33,8 @@ type Modules struct {
 	Account      *account.Service
 	Asset        *asset.Service
 	Campus       *campus.Service
+	Chat         *chat.Service
+	ChatHub      *chatrealtime.Hub
 	Governance   *governance.Service
 	Notification *notification.Service
 	Recruitment  *recruitment.Service
@@ -49,12 +53,15 @@ func Assemble(d Dependencies) Modules {
 	campuses := &campus.Service{Bindings: bindings, DB: d.DB, ID: nextID, Cipher: cipher, Limiter: limiter, Redis: d.Redis, Account: accounts, Notification: notifications}
 	govern := &governance.Service{Bindings: bindings, DB: d.DB, ID: nextID, Limiter: limiter, Account: accounts, Asset: assets, Campus: campuses, Notification: notifications}
 	teams := &recruitment.Service{Asset: assets, Bindings: bindings, DB: d.DB, ID: nextID, Cipher: cipher, Account: accounts, Campus: campuses, Governance: govern, Notification: notifications}
+	hub := chatrealtime.NewHub()
+	chats := &chat.Service{DB: d.DB, ID: nextID, Cipher: cipher, Redis: d.Redis, Account: accounts, Recruitment: teams, Realtime: hub, Limit: limiter.Limit}
 
 	accounts.Asset, accounts.Notification = assets, notifications
 	accounts.Campus, accounts.Governance, accounts.Recruitment = campuses, govern, teams
+	accounts.Chat = chats
 	campuses.Governance, campuses.Recruitment = govern, teams
 	assets.Governance, assets.Recruitment = govern, teams
 	govern.Recruitment = teams
 
-	return Modules{Account: accounts, Asset: assets, Campus: campuses, Governance: govern, Notification: notifications, Recruitment: teams, limiter: limiter}
+	return Modules{Account: accounts, Asset: assets, Campus: campuses, Chat: chats, ChatHub: hub, Governance: govern, Notification: notifications, Recruitment: teams, limiter: limiter}
 }

@@ -7,6 +7,7 @@ import (
 	accountstore "csu-teamup/internal/modules/account/infrastructure"
 	assetstore "csu-teamup/internal/modules/asset/infrastructure"
 	campusstore "csu-teamup/internal/modules/campus/infrastructure"
+	chatstore "csu-teamup/internal/modules/chat/infrastructure"
 	governancestore "csu-teamup/internal/modules/governance/infrastructure"
 	notificationstore "csu-teamup/internal/modules/notification/infrastructure"
 	recruitmentstore "csu-teamup/internal/modules/recruitment/infrastructure"
@@ -25,7 +26,7 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		if err := tx.Raw("SELECT COALESCE(MAX(version), 0) FROM schema_versions").Scan(&version).Error; err != nil {
 			return err
 		}
-		if version >= 2 {
+		if version >= 3 {
 			return nil
 		}
 		if version < 1 {
@@ -91,6 +92,22 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 				return err
 			}
 			if err := tx.Exec("INSERT INTO schema_versions VALUES (2)").Error; err != nil {
+				return err
+			}
+		}
+		if version < 3 {
+			// Version 3 adds private conversations between a recruitment owner
+			// and another student.
+			if err := chatstore.Migrate(tx); err != nil {
+				return err
+			}
+			if err := chatstore.AddConstraints(tx); err != nil {
+				return err
+			}
+			if err := chatstore.AddForeignKeys(tx); err != nil {
+				return err
+			}
+			if err := tx.Exec("INSERT INTO schema_versions VALUES (3)").Error; err != nil {
 				return err
 			}
 		}

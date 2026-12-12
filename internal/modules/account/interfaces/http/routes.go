@@ -1,6 +1,9 @@
 package http
 
 import (
+	"net/http"
+	"strings"
+
 	app "csu-teamup/internal/modules/account/application"
 	"csu-teamup/internal/modules/account/domain"
 	transport "csu-teamup/internal/platform/http"
@@ -8,6 +11,53 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+// Browser clients opt in with a non-simple header. Other clients keep the JSON contract.
+func sessionCookie(c *gin.Context, value string) *http.Cookie {
+	name, path := "teamup_student_refresh", "/api/v1/auth"
+	if strings.HasPrefix(c.FullPath(), "/admin/") {
+		name, path = "teamup_admin_refresh", "/admin/api/v1/auth"
+	}
+	age := 30 * 24 * 60 * 60
+	if value == "" {
+		age = -1
+	}
+	return &http.Cookie{Name: name, Value: value, Path: path, MaxAge: age, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+}
+
+func refreshInput(c *gin.Context) (transport.RefreshInput, bool) {
+	if c.GetHeader("X-Session-Mode") != "cookie" {
+		return transport.Body[transport.RefreshInput](c, false)
+	}
+	raw, err := c.Cookie(sessionCookie(c, "").Name)
+	if err != nil || raw == "" {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": "authentication_required"})
+		return transport.RefreshInput{}, false
+	}
+	return transport.RefreshInput{Refresh: raw}, true
+}
+
+func respondTokens(c *gin.Context, issue func() (app.Tokens, error)) {
+	t, err := issue()
+	c.Header("Cache-Control", "no-store")
+	if err != nil {
+		transport.Fail(c, err)
+		return
+	}
+	if c.GetHeader("X-Session-Mode") != "cookie" {
+		c.JSON(200, t)
+		return
+	}
+	http.SetCookie(c.Writer, sessionCookie(c, t.Refresh))
+	c.JSON(200, gin.H{"access_token": t.Access, "expires_in": t.ExpiresIn, "must_change_password": t.MustChange, "return_to": t.ReturnTo})
+}
+
+func finishSession(c *gin.Context, err error) {
+	if err == nil && c.GetHeader("X-Session-Mode") == "cookie" {
+		http.SetCookie(c.Writer, sessionCookie(c, ""))
+	}
+	transport.Done(c, err)
+}
 
 func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport.Middleware) {
 	r.POST("/auth/sms-challenges", middleware.Rate("sms", 60), func(c *gin.Context) {
@@ -25,13 +75,13 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 	r.POST("/auth/register", middleware.Rate("register", 30), func(c *gin.Context) {
 		in, ok := transport.Body[app.RegisterInput](c, false)
 		if ok {
-			transport.Respond(c, 200, func() (app.Tokens, error) { return s.Register(transport.Context(c), in) })
+			respondTokens(c, func() (app.Tokens, error) { return s.Register(transport.Context(c), in) })
 		}
 	})
 	r.POST("/auth/login", middleware.Rate("login", 90), func(c *gin.Context) {
 		in, ok := transport.Body[app.LoginInput](c, false)
 		if ok {
-			transport.Respond(c, 200, func() (app.Tokens, error) { return s.Login(transport.Context(c), in) })
+			respondTokens(c, func() (app.Tokens, error) { return s.Login(transport.Context(c), in) })
 		}
 	})
 	r.GET("/auth/username-availability", middleware.Rate("username_check", 300), func(c *gin.Context) {
@@ -40,12 +90,12 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 		})
 	})
 	r.POST("/auth/refresh", func(c *gin.Context) {
-		in, ok := transport.Body[transport.RefreshInput](c, false)
+		in, ok := refreshInput(c)
 		if ok {
-			transport.Respond(c, 200, func() (app.Tokens, error) { return s.Refresh(transport.Context(c), in.Refresh, "student") })
+			respondTokens(c, func() (app.Tokens, error) { return s.Refresh(transport.Context(c), in.Refresh, "student") })
 		}
 	})
-	r.POST("/auth/logout", transport.RequireUser, func(c *gin.Context) { transport.Done(c, s.Logout(transport.Context(c), transport.Principal(c))) })
+	r.POST("/auth/logout", transport.RequireUser, func(c *gin.Context) { finishSession(c, s.Logout(transport.Context(c), transport.Principal(c))) })
 	u.GET("/me", func(c *gin.Context) {
 		v, err := s.MyAccount(transport.Context(c), transport.Actor(c))
 		transport.Reply(c, 200, v, err)
@@ -74,7 +124,7 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 			New domain.Proof `json:"new"`
 		}](c, false)
 		if ok {
-			transport.Done(c, s.ChangePhone(transport.Context(c), transport.Principal(c), in.Old, in.New))
+			finishSession(c, s.ChangePhone(transport.Context(c), transport.Principal(c), in.Old, in.New))
 		}
 	})
 	u.POST("/me/email-change", func(c *gin.Context) {
@@ -83,7 +133,7 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 			New domain.EmailProof `json:"new"`
 		}](c, false)
 		if ok {
-			transport.Done(c, s.ChangeEmail(transport.Context(c), transport.Principal(c), in.Old, in.New))
+			finishSession(c, s.ChangeEmail(transport.Context(c), transport.Principal(c), in.Old, in.New))
 		}
 	})
 	u.POST("/me/deletion-request", func(c *gin.Context) {
@@ -92,7 +142,7 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 			Confirmed bool `json:"confirmed"`
 		}](c, false)
 		if ok {
-			transport.Done(c, s.RequestDeletion(transport.Context(c), transport.Principal(c), in.DeletionProof, in.Confirmed))
+			finishSession(c, s.RequestDeletion(transport.Context(c), transport.Principal(c), in.DeletionProof, in.Confirmed))
 		}
 	})
 }
@@ -101,26 +151,26 @@ func RegisterAdminAuth(r *gin.RouterGroup, s *app.Service, middleware transport.
 	r.POST("/auth/login", middleware.Rate("admin_login", 10), func(c *gin.Context) {
 		in, ok := transport.Body[transport.PasswordInput](c, false)
 		if ok {
-			transport.Respond(c, 200, func() (app.Tokens, error) { return s.AdminLogin(transport.Context(c), in.Username, in.Password) })
+			respondTokens(c, func() (app.Tokens, error) { return s.AdminLogin(transport.Context(c), in.Username, in.Password) })
 		}
 	})
 	r.POST("/auth/refresh", func(c *gin.Context) {
-		in, ok := transport.Body[transport.RefreshInput](c, false)
+		in, ok := refreshInput(c)
 		if ok {
-			transport.Respond(c, 200, func() (app.Tokens, error) { return s.Refresh(transport.Context(c), in.Refresh, "admin") })
+			respondTokens(c, func() (app.Tokens, error) { return s.Refresh(transport.Context(c), in.Refresh, "admin") })
 		}
 	})
 }
 
 func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Middleware) {
-	g.POST("/auth/logout", func(c *gin.Context) { transport.Done(c, s.Logout(transport.Context(c), transport.Principal(c))) })
+	g.POST("/auth/logout", func(c *gin.Context) { finishSession(c, s.Logout(transport.Context(c), transport.Principal(c))) })
 	g.POST("/auth/password", func(c *gin.Context) {
 		in, ok := transport.Body[struct {
 			Current string `json:"current_password"`
 			Next    string `json:"new_password"`
 		}](c, false)
 		if ok {
-			transport.Done(c, s.ChangePassword(transport.Context(c), transport.Principal(c), in.Current, in.Next))
+			finishSession(c, s.ChangePassword(transport.Context(c), transport.Principal(c), in.Current, in.Next))
 		}
 	})
 	g.GET("/users", middleware.Permission("user:manage"), func(c *gin.Context) {

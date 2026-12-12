@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"strings"
 
 	app "csu-teamup/internal/modules/asset/application"
 	"csu-teamup/internal/modules/asset/domain"
@@ -12,7 +13,30 @@ import (
 
 func RegisterStudent(r, u *gin.RouterGroup, s *app.Service) {
 	r.GET("/assets/:id/content", transport.ParameterIDs("id"), func(c *gin.Context) {
-		file, err := s.Asset(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), transport.IDQuery(c, "context"))
+		asset, err := s.ReadableAsset(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), transport.IDQuery(c, "context"))
+		if err != nil {
+			transport.Fail(c, err)
+			return
+		}
+		// Uploaded bytes are immutable. Always check current access before validating a cached copy.
+		cacheable := asset.ParentID != 0 && (asset.Purpose == domain.AssetAvatar || asset.Purpose == domain.AssetRecruitment)
+		if cacheable {
+			tag := `"asset-` + shared.Number(asset.ID) + `"`
+			c.Header("Cache-Control", "private, no-cache, must-revalidate")
+			c.Header("ETag", tag)
+			for _, candidate := range strings.Split(c.GetHeader("If-None-Match"), ",") {
+				candidate = strings.TrimSpace(candidate)
+				if candidate == "*" || strings.TrimPrefix(candidate, "W/") == tag {
+					c.Status(http.StatusNotModified)
+					return
+				}
+			}
+		}
+		file, err := s.FetchAsset(transport.Context(c), asset)
+		if err != nil && cacheable {
+			c.Header("Cache-Control", "private, no-store")
+			c.Header("ETag", "")
+		}
 		transport.SendFile(c, file, err)
 	})
 	u.POST("/assets", func(c *gin.Context) {
