@@ -559,7 +559,7 @@ func (s *Service) Share(ctx context.Context, id shared.ID) (map[string]string, e
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	title := "校园组队邀请"
+	title := "麓伴 · 组队邀请"
 	if r.Visibility == "PUBLIC" {
 		title = r.Title
 	}

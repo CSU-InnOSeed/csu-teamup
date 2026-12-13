@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"mime"
 	"net"
+	"net/mail"
 	"strings"
 	"testing"
 	"time"
@@ -72,13 +74,25 @@ func fakeSMTP(t *testing.T) (string, <-chan string) {
 
 func TestSMTPSend(t *testing.T) {
 	addr, messages := fakeSMTP(t)
-	mailer := SMTP{Addr: addr, Username: "user", Password: "pass", From: "noreply@example.com", FromName: "校园找队友", TLS: "none"}
+	mailer := SMTP{Addr: addr, Username: "user", Password: "pass", From: "noreply@example.com", FromName: "麓伴", TLS: "none"}
 	if err := mailer.Send(context.Background(), "student@example.com", "123456", "login", "challenge-1"); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case message := <-messages:
-		for _, want := range []string{"From:", "To: student@example.com", "Subject:", "123456"} {
+		parsed, err := mail.ReadMessage(strings.NewReader(message))
+		if err != nil {
+			t.Fatal(err)
+		}
+		from, err := mail.ParseAddress(parsed.Header.Get("From"))
+		if err != nil || from.Name != "麓伴" {
+			t.Fatalf("unexpected sender %q: %v", parsed.Header.Get("From"), err)
+		}
+		subject, err := new(mime.WordDecoder).DecodeHeader(parsed.Header.Get("Subject"))
+		if err != nil || subject != "麓伴验证码" {
+			t.Fatalf("unexpected subject %q: %v", subject, err)
+		}
+		for _, want := range []string{"To: student@example.com", "你的麓伴验证码是 123456"} {
 			if !strings.Contains(message, want) {
 				t.Fatalf("message missing %q:\n%s", want, message)
 			}

@@ -94,8 +94,8 @@ func (s SMTP) Send(ctx context.Context, email, code, purpose, challenge string) 
 	if s.FromName != "" {
 		from.Name = s.FromName
 	}
-	subject := "校园找队友验证码"
-	body := fmt.Sprintf("你的验证码是 %s，5 分钟内有效。\n\n如果这不是你本人的操作，请忽略这封邮件。\n", code)
+	subject := "麓伴验证码"
+	body := fmt.Sprintf("你的麓伴验证码是 %s，5 分钟内有效。\n\n如果这不是你本人的操作，请忽略这封邮件。\n", code)
 	if _, err = fmt.Fprintf(writer, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s",
 		from.String(), email, mime.QEncoding.Encode("UTF-8", subject), time.Now().Format(time.RFC1123Z), body); err != nil {
 		return err

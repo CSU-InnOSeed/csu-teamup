@@ -16,7 +16,7 @@ sms:
 mail:
   mode: "log"
   from: "noreply@teamup.local"
-  from_name: "校园找队友"
+  from_name: "麓伴"
 s3:
   access_key: "teamup-local"
   secret_key: "teamup-local-s3-secret"

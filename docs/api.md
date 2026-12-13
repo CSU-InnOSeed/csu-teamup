@@ -32,7 +32,7 @@
 | GET `/me/drafts` / POST `/me/drafts` | 本人草稿列表／新建。请求为 `{"payload":{...}}`，支持不完整招募字段 |
 | PATCH / DELETE `/me/drafts/:id` | PATCH 传 `version, payload`，DELETE 传 `version` |
 | GET `/recruitments` | 发现，见下方筛选参数 |
-| GET `/recruitments/:id`、`/recruitments/:id/share` | 详情／分享元数据，受限分享只显示通用标题 |
+| GET `/recruitments/:id`、`/recruitments/:id/share` | 详情／分享元数据，受限分享只显示通用标题“麓伴 · 组队邀请” |
 | POST `/recruitments` | 发布，必带 `Idempotency-Key`，可传 `draft_id, draft_version` 成功后移除对应草稿 |
 | PATCH `/recruitments/:id` | 提交完整可编辑表单和 `version`。关键字段和范围变更须传 `confirm_changes: true`；省略 `asset_ids` 保留图片，空数组移除图片 |
 | POST `/recruitments/:id/{pause,resume,close,end,cancel}` | `version?`、`reason?`；取消必填原因 |

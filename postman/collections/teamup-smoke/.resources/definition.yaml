@@ -1,5 +1,5 @@
 $kind: collection
-name: Teamup smoke
+name: 麓伴接口冒烟测试
 variables:
   - key: base_url
     value: http://localhost:8080

@@ -19,7 +19,7 @@ sms:
 mail:
   mode: "smtp"
   from: "noreply@example.com"
-  from_name: "校园找队友"
+  from_name: "麓伴"
   host: "smtp.example.com"
   port: 465
   username: "noreply@example.com"
