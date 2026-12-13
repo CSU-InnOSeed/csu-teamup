@@ -9,6 +9,13 @@ func Migrate(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.Report{}, &domain.Audit{}, &domain.Event{}, &domain.Policy{}, &domain.Appeal{})
 }
 
+func MigrateFeedback(tx *gorm.DB) error {
+	if err := tx.AutoMigrate(&domain.Feedback{}); err != nil {
+		return err
+	}
+	return tx.Exec("ALTER TABLE feedback ADD FOREIGN KEY (user_id) REFERENCES users(id)").Error
+}
+
 func AddConstraints(tx *gorm.DB) error {
 	for _, statement := range []string{
 		"CREATE UNIQUE INDEX one_open_appeal ON appeals(user_id,type,object_id) WHERE status='OPEN'",

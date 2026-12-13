@@ -8,6 +8,11 @@ import (
 )
 
 func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
+	now := shared.Now()
+	if err := tx.Model(&domain.Asset{}).Where("owner_id=? AND purpose=?", user, domain.AssetFeedback).
+		Updates(map[string]any{"delete_after": now, "next_delete_attempt": now}).Error; err != nil {
+		return err
+	}
 	return tx.Model(&domain.Asset{}).Where("owner_id=? AND purpose IN ?", user,
 		[]string{domain.AssetAvatar, domain.AssetVerification, domain.AssetContact, domain.AssetReport}).
 		Update("next_delete_attempt", shared.Now()).Error

@@ -8,7 +8,7 @@ import (
 )
 
 func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
-	for _, model := range []any{&domain.Event{}, &domain.Appeal{}} {
+	for _, model := range []any{&domain.Event{}, &domain.Appeal{}, &domain.Feedback{}} {
 		if err := tx.Where("user_id=?", user).Delete(model).Error; err != nil {
 			return err
 		}

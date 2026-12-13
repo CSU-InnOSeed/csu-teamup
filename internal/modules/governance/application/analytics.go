@@ -174,6 +174,7 @@ func (s *Service) Overview(ctx context.Context) (map[string]int64, error) {
 		{"pending_verifications", db.Model(&campusdomain.Verification{}).Where("status='PENDING'")},
 		{"overdue_verifications", db.Model(&campusdomain.Verification{}).Where("status='PENDING' AND created_at<=?", t.Add(-24*time.Hour))},
 		{"open_reports", db.Model(&domain.Report{}).Where("status IN ('OPEN','IN_REVIEW')")},
+		{"open_feedback", db.Model(&domain.Feedback{}).Where("status='OPEN'")},
 		{"deletion_requests", db.Model(&accountdomain.User{}).Where("status='DELETION_PENDING'")},
 		{"active_recruitments", db.Model(&recruitmentdomain.Recruitment{}).Where("activity_status='ACTIVE' AND moderation_status='NORMAL' AND recruit_status='OPEN' AND deadline>? AND member_count+external_count<capacity", t)},
 		{"asset_cleanup_failures", db.Model(&assetdomain.Asset{}).Where("delete_failures>0")},

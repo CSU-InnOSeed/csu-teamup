@@ -6,6 +6,19 @@ import (
 	"csu-teamup/internal/shared"
 )
 
+type Feedback struct {
+	ID         shared.ID  `json:"id,string" gorm:"primaryKey;autoIncrement:false"`
+	UserID     shared.ID  `json:"user_id,string" gorm:"index;not null"`
+	Message    string     `json:"message"`
+	ImageCount int        `json:"image_count"`
+	Status     string     `json:"status" gorm:"index;not null"`
+	Resolution string     `json:"resolution,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	DecidedAt  *time.Time `json:"decided_at,omitempty"`
+}
+
+func (Feedback) TableName() string { return "feedback" }
+
 type Report struct {
 	ID          shared.ID  `json:"id,string" gorm:"primaryKey;autoIncrement:false"`
 	UserID      shared.ID  `json:"-" gorm:"index"`

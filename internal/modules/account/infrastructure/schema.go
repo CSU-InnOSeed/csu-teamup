@@ -34,6 +34,18 @@ func Seed(tx *gorm.DB) error {
 	return nil
 }
 
+// Version 4 is applied to both existing installations and newly seeded databases.
+func GrantFeedbackAccess(tx *gorm.DB) error {
+	const code = "feedback:manage"
+	if err := tx.Create(&domain.Permission{Code: code}).Error; err != nil {
+		return err
+	}
+	return tx.Create(&[]domain.RolePermission{
+		{RoleCode: "SYSTEM", PermissionCode: code},
+		{RoleCode: "MODERATOR", PermissionCode: code},
+	}).Error
+}
+
 var roles = map[string][]string{
 	"SYSTEM":           {"rbac:manage", "dictionary:manage", "audit:read", "overview:read", "jobs:manage"},
 	"VERIFIER":         {"verification:read", "verification:material", "verification:decide", "verification:revoke", "overview:read"},

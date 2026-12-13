@@ -31,6 +31,7 @@ const (
 	AssetRecruitment  = "RECRUITMENT"
 	AssetContact      = "CONTACT"
 	AssetReport       = "REPORT"
+	AssetFeedback     = "FEEDBACK"
 	AssetAvatar       = "AVATAR"
 )
 

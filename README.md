@@ -9,7 +9,7 @@
 | `recruitment` | 发现、招募与草稿、申请加入、成员、负责人转让和联系方式 |
 | `asset` | 上传、附件绑定、受控文件读取和清理 |
 | `notification` | 站内通知、未读数和待办 |
-| `governance` | 举报、申诉、运营策略、审计与指标 |
+| `governance` | 用户反馈与回复、举报、申诉、运营策略、审计与指标 |
 | `chat` | 招募一对一站内私聊、消息持久化、已读游标、未读数和 WebSocket 推送 |
 
 模块内部的 `domain` 定义业务模型与规则，`application` 编排用例，`infrastructure` 保存该模块的数据库迁移、查询或外部适配，`interfaces/http` 注册该模块的接口。入口 `cmd/teamup` 调用 `internal/bootstrap` 手工装配，配置、数据库连接、Redis 和通用 HTTP 组件位于 `internal/platform`。

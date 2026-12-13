@@ -27,7 +27,7 @@
 | POST `/verification-requests` | `school_id, campus_id, name, student_no, asset_ids, consent_version, note?, card_expires_at?` |
 | GET `/verification-requests/:id` | 仅本人，包含提交的结构化资料与受控图片 ID |
 | POST `/verification-requests/:id/withdraw` | `version` |
-| POST `/assets?purpose=VERIFICATION` | multipart 的首个字段为 `file`。目的还可选 `AVATAR, RECRUITMENT, CONTACT, REPORT` |
+| POST `/assets?purpose=VERIFICATION` | multipart 的首个字段为 `file`。目的还可选 `AVATAR, RECRUITMENT, CONTACT, REPORT, FEEDBACK` |
 | GET `/assets/:id/content?context=` | 根据上传目的检查当前访问权限；读取他人的头像时传招募上下文 ID。已绑定头像和招募图片支持私有缓存，每次重新鉴权后按 `If-None-Match` 返回 304 或图片内容，其余图片保持 `no-store`。 |
 | GET `/me/drafts` / POST `/me/drafts` | 本人草稿列表／新建。请求为 `{"payload":{...}}`，支持不完整招募字段 |
 | PATCH / DELETE `/me/drafts/:id` | PATCH 传 `version, payload`，DELETE 传 `version` |
@@ -61,6 +61,8 @@
 | GET `/users/:id/profile?context=` | 传可访问的招募 ID，按作者、成员或申请上下文授权 |
 | POST `/reports` | `object_type=RECRUITMENT\|USER\|CONTACT, object_id, context_id?, reason, description, asset_ids?`。理由为 `FRAUD, HARASSMENT, FEES, PRIVACY, OTHER` |
 | GET `/me/reports`、`/me/reports/:id` | 本人举报及处理结果 |
+| POST `/feedback` | 登录即可提交，无需校园认证。`message` 与 `asset_ids` 至少提供一项。文字去除首尾空白后最多 1000 字，最多绑定 3 张本人上传的 `FEEDBACK` 图片（JPG 或 PNG，每张不超过 10 MB）。每个账号每小时最多 10 次。成功返回 201 和反馈记录。 |
+| GET `/me/feedback`、`/me/feedback/:id` | 仅本人可查。列表按新到旧分页，可按 `status=OPEN` 或 `RESOLVED` 筛选。详情含有效的 `asset_ids`，已回复时提供 `resolution` 和 `decided_at`。图片通过 `/assets/:id/content` 读取。 |
 | POST `/appeals` / GET `/me/appeals` | `object_type=RECRUITMENT\|VERIFICATION\|PHONE_CHANGE, object_id, message`；查看本人申诉 |
 | POST `/auth/account-appeals`、`/auth/account-appeals/:id/status` | 禁用账号用 `appeal` 用途的邮箱或手机号证明提交和查看自己的申诉；创建时须传 `message`，每次请求消费一份证明 |
 | POST `/events/batch` | `events` 最多 20 条，每条为 `id`（UUID）、`type`、`reference_id`、`channel?`。支持 discovery_view、recruitment_view、notification_opened、contact_opened、contact_copied |
@@ -113,7 +115,7 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | --- | --- |
 | POST `/auth/login` | `username, password`，进入独立身份域 |
 | POST `/auth/password`、`/auth/refresh`、`/auth/logout` | 修改密码传 `current_password, new_password`；刷新传 `refresh_token` |
-| GET `/overview`、`/stats` | 工作概览和基础业务指标 |
+| GET `/overview`、`/stats` | 工作概览和基础业务指标，`/overview` 的 `open_feedback` 为待处理反馈数 |
 | GET `/verification-requests` | `VERIFIER`，审核队列，默认待审。列表每行和审核详情顶层返回 `applicant_nickname`、`school_name`、`campus_name`，列表不返回证件姓名和学号 |
 | GET `/verification-requests/:id`、`/verification-requests/:id/assets/:asset_id` | `VERIFIER`，详情及带水印的材料读取 |
 | POST `/verification-requests/:id/{approve,reject}` | `VERIFIER`，审核传 `version, reason?, valid_until?`；退回必填原因 |
@@ -125,6 +127,8 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | GET `/reports`、`/reports/:id`、`/reports/:id/assets/:asset_id` | `MODERATOR`，举报与证据 |
 | POST `/reports/:id/decision` | `MODERATOR`，`status=IN_REVIEW\|RESOLVED\|DISMISSED, resolution?`，结案必填结论 |
 | GET `/reports/:id/contact`、`/reports/:id/contact/assets/:asset_id` | `CONTACT_REVIEWER`，限未完结的联系举报工单，读取留审计 |
+| GET `/feedback`、`/feedback/:id`、`/feedback/:id/assets/:asset_id` | `feedback:manage`（`SYSTEM` 或 `MODERATOR`）。列表支持 `status=OPEN` 或 `RESOLVED`、`limit` 和 `offset`，不传状态时查询全部。图片须属于对应反馈，读取留审计。 |
+| POST `/feedback/:id/resolve` | 同反馈权限。提交 `resolution`（1–500 字），成功返回 204。状态改为 `RESOLVED`，图片保留至回复后 90 天。回复、审计和 `FEEDBACK_RESOLVED` 通知在同一事务内写入，通知的 `reference_id` 为反馈 ID。重复处理返回 409。 |
 | GET `/appeals`、POST `/appeals/:id/resolve` | `USER_ADMIN`，查询和处理申诉，处理须填 `resolution` |
 | GET/POST `/cities`、`/schools`，GET `/schools/:id/campuses`，POST `/campuses` | `MODERATOR` 或 `SYSTEM`，写入传 `name, enabled`，校区额外传 `school_id, city_id` |
 | PATCH `/{cities,schools,campuses}/:id`，GET `/campuses/:id/impact` | 同字典权限，城市纠错先读影响再传 `confirm_city_change: true` |

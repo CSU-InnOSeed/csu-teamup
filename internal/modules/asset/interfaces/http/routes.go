@@ -74,6 +74,10 @@ func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Midd
 		f, err := s.ReviewAsset(transport.Context(c), transport.Actor(c), transport.IDParam(c, "asset_id"), transport.IDParam(c, "id"), domain.AssetRecruitment)
 		transport.SendFile(c, f, err)
 	})
+	g.GET("/feedback/:id/assets/:asset_id", transport.ParameterIDs("id", "asset_id"), middleware.Permission("feedback:manage"), func(c *gin.Context) {
+		f, err := s.ReviewAsset(transport.Context(c), transport.Actor(c), transport.IDParam(c, "asset_id"), transport.IDParam(c, "id"), domain.AssetFeedback)
+		transport.SendFile(c, f, err)
+	})
 	g.GET("/reports/:id/assets/:asset_id", transport.ParameterIDs("id", "asset_id"), middleware.Permission("report:manage"), func(c *gin.Context) {
 		f, err := s.ReviewAsset(transport.Context(c), transport.Actor(c), transport.IDParam(c, "asset_id"), transport.IDParam(c, "id"), domain.AssetReport)
 		transport.SendFile(c, f, err)

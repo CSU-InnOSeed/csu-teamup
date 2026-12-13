@@ -43,6 +43,23 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 		p, err := s.GetPolicy(transport.Context(c))
 		transport.Reply(c, 200, gin.H{"review_hours": p.ReviewHours, "appeal_help": p.AppealHelp}, err)
 	})
+	u.POST("/feedback", func(c *gin.Context) {
+		in, ok := transport.Body[app.FeedbackInput](c, false)
+		if ok {
+			transport.Respond(c, 201, func() (domain.Feedback, error) {
+				return s.SubmitFeedback(transport.Context(c), transport.Actor(c), in)
+			})
+		}
+	})
+	u.GET("/me/feedback", func(c *gin.Context) {
+		l, o := transport.Page(c)
+		v, err := s.FeedbackList(transport.Context(c), transport.Actor(c), c.Query("status"), l, o)
+		transport.Reply(c, 200, v, err)
+	})
+	u.GET("/me/feedback/:id", transport.ParameterIDs("id"), func(c *gin.Context) {
+		v, err := s.FeedbackDetail(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"))
+		transport.Reply(c, 200, v, err)
+	})
 	u.POST("/appeals", func(c *gin.Context) {
 		in, ok := transport.Body[app.AppealInput](c, false)
 		if ok {
@@ -106,6 +123,24 @@ func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Midd
 		in, ok := transport.Body[domain.Policy](c, false)
 		if ok {
 			transport.Respond(c, 200, func() (domain.Policy, error) { return s.UpdatePolicy(transport.Context(c), transport.Actor(c), in) })
+		}
+	})
+	feedback := g.Group("/feedback", middleware.Permission("feedback:manage"))
+	feedback.GET("", func(c *gin.Context) {
+		l, o := transport.Page(c)
+		v, err := s.FeedbackList(transport.Context(c), 0, c.Query("status"), l, o)
+		transport.Reply(c, 200, v, err)
+	})
+	feedback.GET("/:id", transport.ParameterIDs("id"), func(c *gin.Context) {
+		v, err := s.FeedbackDetail(transport.Context(c), 0, transport.IDParam(c, "id"))
+		transport.Reply(c, 200, v, err)
+	})
+	feedback.POST("/:id/resolve", transport.ParameterIDs("id"), func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			Resolution string `json:"resolution"`
+		}](c, false)
+		if ok {
+			transport.Done(c, s.ResolveFeedback(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), in.Resolution))
 		}
 	})
 	g.GET("/appeals", middleware.Permission("appeal:manage"), func(c *gin.Context) {

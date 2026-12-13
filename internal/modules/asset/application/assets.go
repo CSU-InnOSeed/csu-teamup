@@ -32,7 +32,7 @@ func (s *Service) Upload(ctx context.Context, user shared.ID, purpose string, bo
 	switch purpose {
 	case domain.AssetAvatar:
 		limit = 5 << 20
-	case domain.AssetVerification, domain.AssetRecruitment, domain.AssetContact, domain.AssetReport:
+	case domain.AssetVerification, domain.AssetRecruitment, domain.AssetContact, domain.AssetReport, domain.AssetFeedback:
 	default:
 		return domain.Asset{}, shared.ErrInvalid
 	}
@@ -89,7 +89,7 @@ func (s *Service) ReadableAsset(ctx context.Context, user, id, contextID shared.
 		}
 	} else {
 		switch a.Purpose {
-		case domain.AssetVerification, domain.AssetReport:
+		case domain.AssetVerification, domain.AssetReport, domain.AssetFeedback:
 			if user == 0 || a.OwnerID != user {
 				return domain.Asset{}, shared.ErrMissing
 			}

@@ -211,6 +211,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	check(hit("POST", admin+"/auth/password", initial, "", map[string]any{"current_password": "integration-initial-secret", "new_password": "integration-changed-secret"}), 204)
 	check(hit("GET", admin+"/overview", initial, "", nil), 401)
 	ops := object(hit("POST", admin+"/auth/login", "", "", map[string]any{"username": root.Username, "password": "integration-changed-secret"}), 200)["access_token"].(string)
+	check(hit("GET", admin+"/feedback", ops, "", nil), 200)
 	for _, role := range []string{"VERIFIER", "MODERATOR", "USER_ADMIN"} {
 		check(hit("PUT", fmt.Sprintf("%s/admins/%d/roles/%s", admin, root.ID, role), ops, "", nil), 204)
 	}
@@ -397,6 +398,58 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	unverifiedUsername := "student4"
 	unverifiedEmail := "student4@example.com"
 	unverified := login(4)["access_token"].(string)
+	t.Run("student feedback", func(t *testing.T) {
+		post := func(token, message string, images ...string) *httptest.ResponseRecorder {
+			return hit("POST", student+"/feedback", token, "", map[string]any{"message": message, "asset_ids": images})
+		}
+		check(post("", "意见"), 401)
+		check(post(unverified, "  "), 422)
+		image := upload(unverified, "FEEDBACK")
+		check(post(first, "意见", image), 422)
+		check(post(unverified, "意见", upload(unverified, "REPORT")), 422)
+		check(post(unverified, "重复", image, image), 422)
+		item := object(post(unverified, "  能否增加夜间模式？  ", image), 201)
+		id := item["id"].(string)
+		if item["message"] != "能否增加夜间模式？" || item["status"] != "OPEN" || item["image_count"] != float64(1) {
+			t.Fatal(item)
+		}
+		check(post(unverified, "重复使用", image), 422)
+		inbox := admin + "/feedback"
+		if rows := array(hit("GET", inbox+"?status=OPEN", ops, "", nil), 200); len(rows) != 1 || rows[0]["id"] != id {
+			t.Fatal(rows)
+		}
+		if object(hit("GET", admin+"/overview", ops, "", nil), 200)["open_feedback"] != float64(1) {
+			t.Fatal("missing feedback in overview")
+		}
+		mine := student + "/me/feedback"
+		check(hit("GET", mine+"/"+id, first, "", nil), 404)
+		check(hit("GET", student+"/assets/"+image+"/content", first, "", nil), 404)
+		check(hit("GET", student+"/assets/"+image+"/content", unverified, "", nil), 200)
+		detail := object(hit("GET", inbox+"/"+id, ops, "", nil), 200)
+		if assets := detail["asset_ids"].([]any); len(assets) != 1 || assets[0] != image {
+			t.Fatal(detail)
+		}
+		check(hit("GET", inbox+"/"+id+"/assets/"+image, ops, "", nil), 200)
+		reply := map[string]string{"resolution": "已收录到需求列表"}
+		check(hit("POST", inbox+"/"+id+"/resolve", ops, "", reply), 204)
+		check(hit("POST", inbox+"/"+id+"/resolve", ops, "", reply), 409)
+		if rows := array(hit("GET", inbox+"?status=OPEN", ops, "", nil), 200); len(rows) != 0 {
+			t.Fatal(rows)
+		}
+		result := object(hit("GET", mine+"/"+id, unverified, "", nil), 200)
+		if result["status"] != "RESOLVED" || result["resolution"] != reply["resolution"] || result["decided_at"] == nil {
+			t.Fatal(result)
+		}
+		notices := array(hit("GET", student+"/notifications", unverified, "", nil), 200)
+		if len(notices) == 0 || notices[0]["reference_id"] != id || notices[0]["type"] != "FEEDBACK_RESOLVED" {
+			t.Fatal(notices)
+		}
+		check(post(unverified, "仅文字"), 201)
+		check(post(unverified, "", upload(unverified, "FEEDBACK")), 201)
+		if rows := array(hit("GET", mine+"?status=OPEN", unverified, "", nil), 200); len(rows) != 2 {
+			t.Fatal(rows)
+		}
+	})
 	t.Run("school suggestion", func(t *testing.T) {
 		submit := func() string {
 			return object(hit("POST", student+"/school-suggestions", unverified, "", map[string]any{"school": " 补录大学 ", "campus": "南校区", "city": "测试市"}), 201)["id"].(string)
