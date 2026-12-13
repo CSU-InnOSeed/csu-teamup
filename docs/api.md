@@ -77,13 +77,13 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 
 ### 发现页定位与筛选
 
-1. 首次进入发现页时，在 HTTPS 页面调用 `navigator.geolocation.getCurrentPosition()` 并设置超时。浏览器会根据用户现有的授权状态决定是否弹出定位权限提示。
-2. 定位成功后，通过地图服务将经纬度转换为城市名称，并与 `GET /api/v1/cities` 的城市字典匹配。匹配成功时请求 `GET /api/v1/recruitments?scope=all&preferred_city_id=<城市 ID>`。同城招募优先，其余可见招募随后显示，每组按发布时间和 ID 倒序。发现接口只接收城市 ID。
-3. 用户拒绝定位、定位不可用或未能匹配城市时，请求 `GET /api/v1/recruitments?scope=all`，按发布时间和 ID 倒序展示全部可见招募。省略 `scope` 时也默认全部。翻页时保留原来的筛选及 `preferred_city_id`，并传 `next_cursor` 对应的 `cursor`。位置或筛选改变时从第一页请求。
+1. 首次进入默认发现页时先请求 `GET /api/v1/recruitments?scope=all`。在安全上下文且城市边界文件可用时，前端在后台调用 `navigator.geolocation.getCurrentPosition()` 并设置超时。
+2. 定位成功后，在本地根据城市边界查找城市名称，并与 `GET /api/v1/cities` 的城市字典匹配。匹配成功且用户仍停留在未筛选的列表顶部时请求 `GET /api/v1/recruitments?scope=all&preferred_city_id=<城市 ID>`。同城招募优先，其余可见招募随后显示，每组按发布时间和 ID 倒序。发现接口只接收城市 ID。
+3. 用户拒绝定位、定位不可用或未能匹配城市时，保留初始列表，按发布时间和 ID 倒序展示全部可见招募。省略 `scope` 时也默认全部。翻页时保留原来的筛选及 `preferred_city_id`，并传 `next_cursor` 对应的 `cursor`。位置或筛选改变时从第一页请求。
 
 `scope=school|city|all` 决定地域筛选。切换到「本市」时传 `scope=city&city_id=<城市 ID>`，其中 `city_id` 用于筛选，`preferred_city_id` 用于排序。「本校」默认使用有效校园认证的学校。游客和未认证用户仅可浏览 `PUBLIC` 招募，`SCHOOL` 招募需要有效的同校认证，`CITY` 招募需要有效的同市校园认证。地域筛选和定位排序沿用这些权限。
 
-其他筛选参数包括 `school_id, campus_id, city_id, category, q, location_type, join_mode, time=today|week|recurring, include_full=true`。
+其他筛选参数包括 `school_id, campus_id, city_id, category, q, location_type, join_mode, time=today|week|recurring, include_full=true`。关键词 `q` 匹配标题、说明、标签和 `extra` 中的分类字段值（如角色、技能），长度上限为 50 个字符。
 
 发布示例，适用于 `POST /api/v1/recruitments`。具体时段改用 `FIXED` 与 `start_at, end_at`，周期活动使用 `RECURRING`、`time_note` 和可选首次 `start_at`。范围为 `SCHOOL/CITY/PUBLIC`，加入方式为 `APPLICATION/DIRECT`。联系类型含 `WECHAT, QQ, QQ_GROUP, WECHAT_QR, QQ_QR`；二维码用 `asset_id` 替代 `value`。费用类别为 `FREE, AA, OTHER`，后两种须填 `fee_note`。
 

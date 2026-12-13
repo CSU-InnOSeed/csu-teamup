@@ -237,7 +237,9 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 			return Feed{}, shared.ErrInvalid
 		}
 		token := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(keyword) + "%"
-		q = q.Where("(title ILIKE ? ESCAPE '!' OR description ILIKE ? ESCAPE '!' OR COALESCE(tags::text,'') ILIKE ? ESCAPE '!')", token, token, token)
+		q = q.Where(`(title ILIKE ? ESCAPE '!' OR description ILIKE ? ESCAPE '!' OR COALESCE(tags::text,'') ILIKE ? ESCAPE '!'
+			OR EXISTS (SELECT 1 FROM jsonb_each_text(NULLIF(extra, 'null'::jsonb)) AS field
+				WHERE field.value ILIKE ? ESCAPE '!'))`, token, token, token, token)
 	}
 	switch p.Time {
 	case "":
