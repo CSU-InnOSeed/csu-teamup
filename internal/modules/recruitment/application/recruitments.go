@@ -556,17 +556,3 @@ func (s *Service) invalidateApplications(tx *gorm.DB, id shared.ID, reason strin
 	}
 	return nil
 }
-
-func (s *Service) Share(ctx context.Context, id shared.ID) (map[string]string, error) {
-	db := s.DB.WithContext(ctx)
-	var r domain.Recruitment
-	err := db.Take(&r, "id=? AND moderation_status='NORMAL' AND activity_status='ACTIVE' AND visibility='PUBLIC'", id).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
-	}
-	title := "麓伴 · 组队邀请"
-	if r.Visibility == "PUBLIC" {
-		title = r.Title
-	}
-	return map[string]string{"title": title, "path": "/recruitments/" + shared.Number(id)}, nil
-}

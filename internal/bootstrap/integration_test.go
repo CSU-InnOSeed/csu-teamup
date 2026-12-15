@@ -949,9 +949,41 @@ func TestStudentAndAdminJourney(t *testing.T) {
 		t.Fatalf("last feed page returned another cursor: %v", page["next_cursor"])
 	}
 	check(hit("GET", recruitment, "", "", nil), 200)
+	t.Run("restricted sharing and account resumes", func(t *testing.T) {
+		private := student + "/recruitments/" + id + "/share"
+		card := object(hit("GET", private, owner, "", nil), 200)
+		if len(card) != 2 || card["title"] != "麓伴 · 组队邀请" {
+			t.Fatal(card)
+		}
+		check(hit("GET", private, "", "", nil), 404)
+		public := object(hit("GET", recruitment+"/share", "", "", nil), 200)
+		fields := public["public"].(map[string]any)
+		if fields["location"] != nil || fields["owner"] != nil || fields["contacts"] != nil || fields["remaining_count"] == nil {
+			t.Fatal(public)
+		}
+		base := student + "/me/resumes"
+		for range 2 {
+			check(hit("PUT", base+"/"+publicID, first, "", nil), 204)
+		}
+		if rows := array(hit("GET", base, first, "", nil), 200); len(rows) != 1 {
+			t.Fatal(rows)
+		}
+		if rows := array(hit("GET", base, owner, "", nil), 200); len(rows) != 0 {
+			t.Fatal(rows)
+		}
+		for i := 1; i <= 10; i++ {
+			check(hit("PUT", fmt.Sprintf("%s/%d", base, i), unverified, "", nil), 204)
+		}
+		check(hit("PUT", base+"/11", unverified, "", nil), 409)
+		check(hit("DELETE", base+"/1", unverified, "", nil), 204)
+		check(hit("PUT", base+"/11", unverified, "", nil), 204)
+	})
 	check(hit("POST", recruitment+"/applications", first, "", map[string]any{"version": 1, "message": "  "}), 422)
 	application := object(hit("POST", recruitment+"/applications", first, "application", map[string]any{"version": 1, "message": "我周末有空", "intended_role": " 后卫 "}), 201)
 	applyPath := student + "/applications/" + application["id"].(string)
+	if rows := array(hit("GET", student+"/me/resumes", first, "", nil), 200); len(rows) != 0 {
+		t.Fatal(rows)
+	}
 	t.Run("application progress", func(t *testing.T) {
 		aid := application["id"].(string)
 		check(hit("POST", applyPath+"/hold", owner, "", nil), 204)

@@ -8,19 +8,25 @@ import (
 )
 
 func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
+	if err := tx.Where("user_id=?", user).Delete(&domain.ResumeIntent{}).Error; err != nil {
+		return err
+	}
 	if err := tx.Where("user_id=?", user).Delete(&domain.Draft{}).Error; err != nil {
 		return err
 	}
 	if err := tx.Delete(&domain.Idempotency{}, "actor=?", "student:"+shared.Number(user)).Error; err != nil {
 		return err
 	}
-	if err := tx.Model(&domain.Application{}).Where("user_id=?", user).Updates(map[string]any{"message": "", "reason": ""}).Error; err != nil {
+	if err := tx.Model(&domain.Application{}).Where("user_id=?", user).Updates(map[string]any{"message": "", "reason": "", "intended_role": ""}).Error; err != nil {
 		return err
 	}
 	return tx.Model(&domain.Membership{}).Where("user_id=?", user).Update("exit_reason", "").Error
 }
 
 func (s *Service) PurgeExpired(tx *gorm.DB, at time.Time) error {
+	if err := tx.Where("expires_at<=?", at).Delete(&domain.ResumeIntent{}).Error; err != nil {
+		return err
+	}
 	if err := tx.Where("created_at<?", at.AddDate(0, 0, -7)).Delete(&domain.Idempotency{}).Error; err != nil {
 		return err
 	}

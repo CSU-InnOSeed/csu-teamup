@@ -53,6 +53,13 @@ type Recruitment struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
+type ResumeIntent struct {
+	UserID        shared.ID `json:"-" gorm:"primaryKey;autoIncrement:false"`
+	RecruitmentID shared.ID `json:"recruitment_id,string" gorm:"primaryKey;autoIncrement:false"`
+	CreatedAt     time.Time `json:"created_at"`
+	ExpiresAt     time.Time `json:"expires_at" gorm:"index"`
+}
+
 type Draft struct {
 	ID        shared.ID `json:"id,string" gorm:"primaryKey;autoIncrement:false"`
 	UserID    shared.ID `json:"-" gorm:"index"`

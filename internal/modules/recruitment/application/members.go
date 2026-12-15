@@ -169,10 +169,16 @@ func (c Commands) Join(user, id shared.ID, in JoinInput, direct bool) (domain.Ap
 		}
 		return a, s.Notification.Notify(tx, r.OwnerID, "DIRECT_JOIN", a.ID, id)
 	}
+	if err := clearResume(tx, user, id); err != nil {
+		return a, err
+	}
 	return a, s.Notification.Notify(tx, r.OwnerID, "APPLICATION_PENDING", a.ID, id)
 }
 
 func (s *Service) addMember(tx *gorm.DB, r domain.Recruitment, user shared.ID, t time.Time) error {
+	if err := clearResume(tx, user, r.ID); err != nil {
+		return err
+	}
 	m := domain.Membership{ID: s.ID(), RecruitmentID: r.ID, UserID: user, Role: "MEMBER", JoinedAt: t}
 	if err := tx.Create(&m).Error; err != nil {
 		return err

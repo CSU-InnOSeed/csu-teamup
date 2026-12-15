@@ -9,6 +9,10 @@ func Migrate(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.Recruitment{}, &domain.Draft{}, &domain.Application{}, &domain.Membership{}, &domain.Transfer{}, &domain.Contact{}, &domain.Idempotency{})
 }
 
+func MigrateResumes(tx *gorm.DB) error {
+	return tx.AutoMigrate(&domain.ResumeIntent{})
+}
+
 func MigrateApplications(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.Application{})
 }

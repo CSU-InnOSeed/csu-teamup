@@ -121,7 +121,9 @@ func mailPath(j domain.MailTask) string {
 	switch j.Kind {
 	case "PASSWORD_RESET", "PASSWORD_CHANGED":
 		return "/me/help"
-	case "VERIFICATION_APPROVED", "VERIFICATION_REJECTED":
+	case "VERIFICATION_APPROVED":
+		return "/me/verification?continue=1"
+	case "VERIFICATION_REJECTED":
 		return "/me/verification"
 	case "APPLICATION_PENDING", "APPLICATION_NUDGE":
 		return team + "/applications?filter=PENDING&focus=" + shared.Number(j.Reference)

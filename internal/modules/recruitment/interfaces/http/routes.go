@@ -22,13 +22,23 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service) {
 		transport.Reply(c, 200, v, err)
 	})
 	r.GET("/recruitments/:id/share", transport.ParameterIDs("id"), func(c *gin.Context) {
-		v, err := s.Share(transport.Context(c), transport.IDParam(c, "id"))
+		v, err := s.Share(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"))
+		c.Header("Cache-Control", "private, no-store")
 		transport.Reply(c, 200, v, err)
 	})
 	r.GET("/users/:id/profile", transport.ParameterIDs("id"), func(c *gin.Context) {
 		v, err := s.PublicProfile(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), transport.IDQuery(c, "context"))
 		transport.Reply(c, 200, v, err)
 	})
+	u.GET("/me/resumes", func(c *gin.Context) {
+		v, err := s.Resumes(transport.Context(c), transport.Actor(c))
+		transport.Reply(c, 200, v, err)
+	})
+	for _, method := range []string{"PUT", "DELETE"} {
+		u.Handle(method, "/me/resumes/:id", transport.ParameterIDs("id"), func(c *gin.Context) {
+			transport.Done(c, s.SetResume(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), c.Request.Method == "PUT"))
+		})
+	}
 	u.GET("/me/drafts", func(c *gin.Context) {
 		v, err := s.Drafts(transport.Context(c), transport.Actor(c))
 		transport.Reply(c, 200, v, err)

@@ -63,6 +63,8 @@
 | POST `/transfers/:id/{accept,reject,withdraw}` | 提交转让单 `version`，接受同时提交新的 `contacts` |
 | GET / PUT `/recruitments/:id/contacts` | 有效认证的当前成员读取；发起人修改提交 `version, contacts` |
 | GET `/me/recruitments` | `relation=owned\|joined`，owned 的 `status=ACTIVE\|ENDED\|CANCELLED`，joined 的 `status=current\|history` |
+| GET `/recruitments/:id/share` | 公开招募只返回可转发字段。可读的本校、同城招募仅给通用文案与路径，未授权与不可用返回 404 |
+| GET `/me/resumes`，PUT / DELETE `/me/resumes/:id` | 本人选择的待继续记录，最多 10 条，保留 14 天。写入不判断目标是否存在，读取按当前权限补充摘要，完成投递或入队后移除 |
 | GET `/me/applications` | 个人申请支持 `status,focus`，返回当前成员关系、可见招募摘要和可执行动作 |
 | GET `/notifications` / `/notifications/unread-count` | `filter=all\|unread\|pending`；待处理与已读独立 |
 | POST `/notifications/:id/read` / `/notifications/read-all` | 标记已读，204 |
