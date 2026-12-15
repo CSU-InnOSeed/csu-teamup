@@ -351,6 +351,8 @@ func (s *Service) SendEmail(ctx context.Context, user shared.ID, input EmailInpu
 		return Challenge{}, err
 	}
 	switch input.Purpose {
+	case "reset":
+		return s.sendReset(ctx, email)
 	case "register":
 		if user != 0 {
 			return Challenge{}, shared.ErrInvalid

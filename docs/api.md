@@ -4,6 +4,15 @@
 
 ## 学生端
 
+### 账号找回与设备管理（PRD 01）
+
+- 邮箱验证码用途新增 `reset`，仅向可找回账号的绑定邮箱发信。前端统一展示发送提示。验证码 5 分钟有效。
+- `POST /auth/password-reset` 传 `email, challenge_id, code, new_password`，成功 204，回登录页。
+- `POST /auth/password-change` 登录后传 `current_password, new_password`，成功 204。两种变更均执行 8–72 字节校验，所有学生端设备重新登录。
+- `POST /auth/logout-others` 登录后调用，返回与登录同格式的新会话，浏览器使用 Cookie 模式。仅当前设备继续使用，无需改密。
+
+### 学生端接口一览
+
 | 方法与相对路径 | 请求与用途 |
 | --- | --- |
 | POST `/auth/email-challenges` | `email, purpose`，支持 `register`、`bind`、`change_old`、`change_new`、`deletion`、`appeal`；注册时邮箱已设置密码返回 409，绑定、换绑和注销发码需要登录。返回 `challenge_id, expires_in, resend_after` |

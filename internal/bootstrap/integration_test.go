@@ -271,6 +271,37 @@ func TestStudentAndAdminJourney(t *testing.T) {
 		return object(hit("POST", student+"/auth/login", "", "", map[string]any{"account": username, "password": studentPassword}), 200)
 	}
 
+	t.Run("student password and sessions", func(t *testing.T) {
+		const address = "recover@example.com"
+		signed := register(address, "recoverself")
+		signIn := func(pass string) string {
+			return object(hit("POST", student+"/auth/login", "", "", map[string]string{"account": address, "password": pass}), 200)["access_token"].(string)
+		}
+		second := signIn(studentPassword)
+		current := object(hit("POST", student+"/auth/logout-others", second, "", nil), 200)["access_token"].(string)
+		check(hit("GET", student+"/me", signed["access_token"].(string), "", nil), 401)
+		check(hit("GET", student+"/me", current, "", nil), 200)
+		change := map[string]string{"current_password": "wrong", "new_password": "after-change"}
+		check(hit("POST", student+"/auth/password-change", current, "", change), 422)
+		change["current_password"] = studentPassword
+		check(hit("POST", student+"/auth/password-change", current, "", change), 204)
+		check(hit("GET", student+"/me", current, "", nil), 401)
+		current = signIn("after-change")
+		clearMailCooldown(address)
+		id, code := sendMailCode(address, "reset")
+		reset := map[string]string{"email": address, "challenge_id": id, "code": code, "new_password": "重设密码"}
+		check(hit("POST", student+"/auth/password-reset", "", "", reset), 204)
+		check(hit("POST", student+"/auth/password-reset", "", "", reset), 422)
+		check(hit("GET", student+"/me", current, "", nil), 401)
+		notices := array(hit("GET", student+"/notifications", signIn("重设密码"), "", nil), 200)
+		if len(notices) != 2 || notices[0]["type"] != "PASSWORD_RESET" || notices[1]["type"] != "PASSWORD_CHANGED" {
+			t.Fatalf("missing change receipts: %v", notices)
+		}
+		if _, code = sendMailCode("absent@example.com", "reset"); code != "" {
+			t.Fatal("unknown account received a code")
+		}
+	})
+
 	mailAddress := "student@example.com"
 	mailUsername := "mailstudent"
 	mailLogin := register(mailAddress, mailUsername)

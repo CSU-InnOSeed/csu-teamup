@@ -78,6 +78,23 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 			respondTokens(c, func() (app.Tokens, error) { return s.Register(transport.Context(c), in) })
 		}
 	})
+	r.POST("/auth/password-reset", middleware.Rate("reset_password", 15), func(c *gin.Context) {
+		in, ok := transport.Body[app.ResetPasswordInput](c, false)
+		if ok {
+			finishSession(c, s.ResetPassword(transport.Context(c), in))
+		}
+	})
+	u.POST("/auth/password-change", middleware.Rate("change_password", 15), func(c *gin.Context) {
+		in, ok := transport.Body[app.StudentPasswordInput](c, false)
+		if ok {
+			finishSession(c, s.ChangeStudentPassword(transport.Context(c), transport.Principal(c), in))
+		}
+	})
+	u.POST("/auth/logout-others", middleware.Rate("logout_others", 10), func(c *gin.Context) {
+		respondTokens(c, func() (app.Tokens, error) {
+			return s.LogoutOthers(transport.Context(c), transport.Principal(c))
+		})
+	})
 	r.POST("/auth/login", middleware.Rate("login", 90), func(c *gin.Context) {
 		in, ok := transport.Body[app.LoginInput](c, false)
 		if ok {

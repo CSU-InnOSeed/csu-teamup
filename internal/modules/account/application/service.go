@@ -11,21 +11,24 @@ import (
 )
 
 type Service struct {
-	Notification privacyContributor
-	Asset        privacyContributor
-	Chat         privacyContributor
-	Bindings     assetBindings
-	DB           *gorm.DB
-	ID           func() shared.ID
-	Cipher       security.Cipher
-	Redis        KV
-	SMS          Sender
-	Mail         Sender
-	Secret       []byte
-	SingleLogin  bool
-	Campus       campusService
-	Governance   governanceService
-	Recruitment  recruitmentService
+	Notification interface {
+		privacyContributor
+		Notify(*gorm.DB, shared.ID, string, shared.ID, shared.ID) error
+	}
+	Asset       privacyContributor
+	Chat        privacyContributor
+	Bindings    assetBindings
+	DB          *gorm.DB
+	ID          func() shared.ID
+	Cipher      security.Cipher
+	Redis       KV
+	SMS         Sender
+	Mail        Sender
+	Secret      []byte
+	SingleLogin bool
+	Campus      campusService
+	Governance  governanceService
+	Recruitment recruitmentService
 }
 
 type campusService interface {
