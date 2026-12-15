@@ -107,6 +107,9 @@ func (s *Service) DetachUser(tx *gorm.DB, user shared.ID, removed bool, reason s
 }
 
 func (s *Service) PauseOwned(tx *gorm.DB, user shared.ID) error {
+	if err := tx.Model(&domain.Favorite{}).Where("recruitment_id IN (SELECT id FROM recruitments WHERE owner_id=? AND activity_status='ACTIVE' AND recruit_status='OPEN')", user).Update("last_state", "PAUSED").Error; err != nil {
+		return err
+	}
 	if err := disableCard(tx, user); err != nil {
 		return err
 	}

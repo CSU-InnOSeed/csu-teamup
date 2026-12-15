@@ -29,6 +29,12 @@
 - `GET /me/waitlist` 支持分页、记录 `focus` 或当次 `action`。现任队长使用 `GET /recruitments/:id/waitlist`，直接型匿名展示顺位，审批型额外展示本人同意填写的技能与角色。
 - `POST /waitlist/:id/{offer,accept,withdraw,reconfirm}` 提交候补记录 `version`，确认、放弃邀约或重新确认时同时提交当次 `action_id`。窗口为 30 分钟与剩余招募时间的较小者，到期即无效。`reserved_count` 为保留席位，`remaining_count` 已扣除在队人数、平台外人数和有效保留。直接型优先顺延，审批型由队长选择后才保留。
 
+### 收藏与新招募订阅（PRD 07）
+
+- `GET /me/favorites` 支持分页和 `open=1`，无权查看时仅保留自己的收藏记录。`PUT /me/favorites/:id` 收藏，`DELETE` 取消，`PATCH` 提交 `version,deadline_enabled,low_enabled,open_enabled`。收藏默认开启三类站内提醒。可分配席位变化在北京时间同一天、同一队伍最多提醒一次。截止提醒安排在截止前 24 小时。
+- `GET /me/subscriptions` 接受分页与 `focus`，`POST` 创建，`PATCH /me/subscriptions/:id` 修改名字、暂停或修改条件，`DELETE` 提交当前 `version`。筛选参数为 `school_id,campus_id,city_id,category,q,time,location_type,join_mode,include_full`，另含 `name,paused,version`。相同条件返回已有记录并标记 `existing`，不可用条件标记 `needs_update`。自动定位排序和分页游标不参与匹配。
+- 仅发布时匹配当前有效订阅。命中多个条件只产生一次 `SUBSCRIPTION_MATCH`，发送邮件前再次核对订阅、可见性和成员关系。
+
 ### 学生端接口一览
 
 | 方法与相对路径 | 请求与用途 |

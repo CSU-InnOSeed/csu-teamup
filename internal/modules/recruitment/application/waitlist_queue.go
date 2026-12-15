@@ -64,6 +64,13 @@ func (s *Service) promptCaptain(tx *gorm.DB, r domain.Recruitment, available int
 // Caller holds the recruitment row lock. Expire first, then reserve in stable
 // order. Do not carry an old offer token across pause, transfer or changed terms.
 func (s *Service) syncQueue(tx *gorm.DB, r domain.Recruitment, change string) error {
+	if err := s.allocateQueue(tx, r, change); err != nil {
+		return err
+	}
+	return s.refreshFavorites(tx, r)
+}
+
+func (s *Service) allocateQueue(tx *gorm.DB, r domain.Recruitment, change string) error {
 	t := shared.Now()
 	active := tx.Model(&domain.WaitEntry{}).Where("recruitment_id=?", r.ID).Where(activeWait)
 	if r.ActivityStatus != "ACTIVE" || r.ModerationStatus != "NORMAL" || r.RecruitStatus == "CLOSED" || !t.Before(r.Deadline) {

@@ -13,6 +13,10 @@ func MigrateTemplates(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.RecruitmentTemplate{})
 }
 
+func MigrateFollowing(tx *gorm.DB) error {
+	return tx.AutoMigrate(&domain.Favorite{}, &domain.FavoriteEvent{}, &domain.Subscription{}, &domain.SubscriptionMatch{})
+}
+
 func MigrateResumes(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.ResumeIntent{})
 }

@@ -113,7 +113,10 @@ func (c Commands) Publish(user shared.ID, in RecruitInput) (domain.Recruitment, 
 	if in.DraftID != 0 {
 		err = tx.Delete(&domain.Draft{}, "id=? AND user_id=?", in.DraftID, user).Error
 	}
-	return r, err
+	if err != nil {
+		return r, err
+	}
+	return r, s.newMatches(tx, r)
 }
 
 func scopeAllows(r domain.Recruitment, i campusdomain.Identity, t time.Time) bool {
@@ -199,13 +202,9 @@ type Feed struct {
 	NextCursor shared.ID         `json:"next_cursor,string,omitempty"`
 }
 
-func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
-	db := s.DB.WithContext(ctx)
-	i, err := s.Campus.Identity(db, p.User)
-	if err != nil {
-		return Feed{}, err
-	}
-	t := shared.Now()
+// Keep search, sharing of filters and new-publish matching on one predicate.
+// Preferred city and cursor only sort or paginate discovery results.
+func browseQuery(db *gorm.DB, p Browse, i campusdomain.Identity, t time.Time) (*gorm.DB, error) {
 	q := db.Model(&domain.Recruitment{}).Where("moderation_status='NORMAL' AND activity_status='ACTIVE' AND recruit_status='OPEN' AND deadline>?", t).
 		Where("EXISTS (SELECT 1 FROM identities owner_identity JOIN users ON users.id=owner_identity.user_id WHERE owner_identity.user_id=recruitments.owner_id AND owner_identity.revoked_at IS NULL AND owner_identity.valid_until>? AND users.status='ACTIVE')", t)
 	if i.Valid(t) {
@@ -214,7 +213,7 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 		q = q.Where("visibility='PUBLIC'")
 	}
 	if !shared.OneOf(p.Scope, "", "school", "city", "all") || !shared.OneOf(p.Location, "", "ONLINE", "OFFLINE") || !shared.OneOf(p.Mode, "", "APPLICATION", "DIRECT") {
-		return Feed{}, shared.ErrInvalid
+		return nil, shared.ErrInvalid
 	}
 	if p.Scope == "school" && p.School == 0 {
 		p.School = i.SchoolID
@@ -245,7 +244,7 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 	}
 	if keyword := strings.TrimSpace(p.Keyword); keyword != "" {
 		if !shared.ValidLength(keyword, 1, 50) {
-			return Feed{}, shared.ErrInvalid
+			return nil, shared.ErrInvalid
 		}
 		token := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(keyword) + "%"
 		q = q.Where(`(title ILIKE ? ESCAPE '!' OR description ILIKE ? ESCAPE '!' OR COALESCE(tags::text,'') ILIKE ? ESCAPE '!'
@@ -265,7 +264,21 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 	case "recurring":
 		q = q.Where("time_type IN ('RECURRING','FLEXIBLE')")
 	default:
-		return Feed{}, shared.ErrInvalid
+		return nil, shared.ErrInvalid
+	}
+	return q, nil
+}
+
+func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
+	db := s.DB.WithContext(ctx)
+	i, err := s.Campus.Identity(db, p.User)
+	if err != nil {
+		return Feed{}, err
+	}
+	t := shared.Now()
+	q, err := browseQuery(db, p, i, t)
+	if err != nil {
+		return Feed{}, err
 	}
 	if p.PreferredCity != 0 {
 		const cityRank = "CASE WHEN city_id=? THEN 1 ELSE 0 END"
@@ -323,6 +336,7 @@ type Capabilities struct {
 }
 
 type RecruitmentView struct {
+	Favorited bool `json:"favorited"`
 	domain.Recruitment
 	Status       string                `json:"status"`
 	Confirmed    int                   `json:"confirmed_count"`
@@ -359,11 +373,17 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 	if err != nil {
 		return RecruitmentView{}, err
 	}
+	var saved bool
+	if user != 0 {
+		if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM favorites WHERE user_id=? AND recruitment_id=?)", user, r.ID).Scan(&saved).Error; err != nil {
+			return RecruitmentView{}, err
+		}
+	}
 	if r.ActivityStatus != "ACTIVE" {
 		summary := domain.Recruitment{ID: r.ID, OwnerID: r.OwnerID, Category: r.Category, RecruitStatus: r.RecruitStatus, ActivityStatus: r.ActivityStatus,
 			ModerationStatus: r.ModerationStatus, ActivityReason: r.ActivityReason, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, MemberCount: r.MemberCount,
 			RecruitmentFields: domain.RecruitmentFields{Title: r.Title, Capacity: r.Capacity, ExternalCount: r.ExternalCount}}
-		return RecruitmentView{Recruitment: summary, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Assets: []string{},
+		return RecruitmentView{Favorited: saved, Recruitment: summary, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Assets: []string{},
 			Owner: accountdomain.Profile{ID: p.ID, Nickname: p.Nickname}, Capabilities: Capabilities{Reason: state}}, nil
 	}
 	assets, err := s.Bindings.AssetIDs(tx, assetdomain.AssetRecruitment, r.ID)
@@ -421,7 +441,7 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 		c.CanJoin = r.JoinMode == "DIRECT"
 		c.CanApply = r.JoinMode == "APPLICATION"
 	}
-	return RecruitmentView{Recruitment: r, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Remaining: r.Remaining(), Assets: assets, Owner: p, Capabilities: c}, nil
+	return RecruitmentView{Favorited: saved, Recruitment: r, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Remaining: r.Remaining(), Assets: assets, Owner: p, Capabilities: c}, nil
 }
 
 func (s *Service) Recruitment(ctx context.Context, user, id shared.ID) (RecruitmentView, error) {

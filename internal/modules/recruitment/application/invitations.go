@@ -289,6 +289,10 @@ func (c Commands) DecideInvitation(user, id shared.ID, action string) (domain.In
 
 func (s *Service) EligibleMail(tx *gorm.DB, j notify.MailTask, now time.Time) (bool, error) {
 	switch j.Kind {
+	case "FAVORITE_LOW", "FAVORITE_OPEN", "FAVORITE_DEADLINE":
+		return s.validFavoriteMail(tx, j, now)
+	case "SUBSCRIPTION_MATCH":
+		return s.validMatch(tx, j.UserID, j.RecruitmentID, now)
 	case "WAITLIST_OFFER":
 		var valid bool
 		err := tx.Raw("SELECT EXISTS (SELECT 1 FROM wait_tasks WHERE kind='WAITLIST_OFFER' AND user_id=? AND reference=?)", j.UserID, j.Reference).Scan(&valid).Error

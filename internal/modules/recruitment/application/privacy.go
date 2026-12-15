@@ -8,6 +8,11 @@ import (
 )
 
 func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
+	for _, model := range []any{&domain.Favorite{}, &domain.FavoriteEvent{}, &domain.SubscriptionMatch{}, &domain.Subscription{}} {
+		if err := tx.Delete(model, "user_id=?", user).Error; err != nil {
+			return err
+		}
+	}
 	if err := tx.Model(&domain.WaitEntry{}).Where("user_id=?", user).Updates(map[string]any{"skills": nil, "role": ""}).Error; err != nil {
 		return err
 	}
@@ -36,6 +41,11 @@ func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
 }
 
 func (s *Service) PurgeExpired(tx *gorm.DB, at time.Time) error {
+	for _, model := range []any{&domain.SubscriptionMatch{}, &domain.FavoriteEvent{}} {
+		if err := tx.Delete(model, "created_at<?", at.AddDate(0, 0, -90)).Error; err != nil {
+			return err
+		}
+	}
 	if err := tx.Where("expires_at<=?", at).Delete(&domain.ResumeIntent{}).Error; err != nil {
 		return err
 	}
@@ -57,7 +67,7 @@ func (s *Service) PurgeExpired(tx *gorm.DB, at time.Time) error {
 		if err := s.Asset.ReleaseRecruitmentAssets(tx, r.ID, at); err != nil {
 			return err
 		}
-		for _, model := range []any{&domain.WaitEntry{}, &domain.WaitPrompt{}, &domain.Invitation{}, &domain.Application{}, &domain.Membership{}, &domain.Transfer{}, &domain.Contact{}} {
+		for _, model := range []any{&domain.Favorite{}, &domain.WaitEntry{}, &domain.WaitPrompt{}, &domain.Invitation{}, &domain.Application{}, &domain.Membership{}, &domain.Transfer{}, &domain.Contact{}} {
 			if err := tx.Where("recruitment_id=?", r.ID).Delete(model).Error; err != nil {
 				return err
 			}
