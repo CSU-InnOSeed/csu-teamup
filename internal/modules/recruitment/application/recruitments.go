@@ -4,7 +4,6 @@ import (
 	"context"
 	teamstore "csu-teamup/internal/modules/recruitment/infrastructure"
 	"errors"
-	"reflect"
 	"strings"
 	"time"
 
@@ -242,7 +241,7 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 		q = q.Where("join_mode=?", p.Mode)
 	}
 	if !p.IncludeFull {
-		q = q.Where("member_count+external_count < capacity")
+		q = q.Where("EXISTS (SELECT 1 FROM team_availability t WHERE t.id=recruitments.id AND t.remaining>0)")
 	}
 	if keyword := strings.TrimSpace(p.Keyword); keyword != "" {
 		if !shared.ValidLength(keyword, 1, 50) {
@@ -308,6 +307,9 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 }
 
 type Capabilities struct {
+	WaitID                shared.ID `json:"wait_id,string,omitempty"`
+	CanWait               bool      `json:"can_wait"`
+	ConvertID             shared.ID `json:"convert_id,string,omitempty"`
 	InvitationID          shared.ID `json:"invitation_id,string,omitempty"`
 	CanApply              bool      `json:"can_apply"`
 	CanJoin               bool      `json:"can_join"`
@@ -330,7 +332,10 @@ type RecruitmentView struct {
 	Capabilities Capabilities          `json:"capabilities"`
 }
 
-func (s *Service) effectiveState(tx *gorm.DB, r domain.Recruitment, t time.Time) (string, error) {
+func (s *Service) effectiveState(tx *gorm.DB, r *domain.Recruitment, t time.Time) (string, error) {
+	if err := tx.Table("team_availability").Select("reserved").Where("id=?", r.ID).Scan(&r.Reserved).Error; err != nil {
+		return "", err
+	}
 	state := r.StateAt(t)
 	if r.ActivityStatus == "ACTIVE" && r.ModerationStatus == "NORMAL" && r.RecruitStatus == "OPEN" {
 		i, err := s.Campus.Identity(tx, r.OwnerID)
@@ -346,7 +351,7 @@ func (s *Service) effectiveState(tx *gorm.DB, r domain.Recruitment, t time.Time)
 
 func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared.ID, i campusdomain.Identity, m domain.Membership) (RecruitmentView, error) {
 	t := shared.Now()
-	state, err := s.effectiveState(tx, r, t)
+	state, err := s.effectiveState(tx, &r, t)
 	if err != nil {
 		return RecruitmentView{}, err
 	}
@@ -375,6 +380,11 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 		CanDecideApplications: verifiedOwner && r.RecruitStatus != "CLOSED" && t.Before(r.Deadline),
 		CanResume:             verifiedOwner && r.RecruitStatus == "PAUSED" && t.Before(r.Deadline),
 		CanViewContacts:       m.ID != 0 && i.Valid(t), CanLeave: m.ID != 0 && r.OwnerID != user}
+	if user != 0 && m.ID == 0 && i.Valid(t) && !manage && invite == 0 {
+		if err := s.waitCapabilities(tx, r, user, state, &c); err != nil {
+			return RecruitmentView{}, err
+		}
+	}
 	switch {
 	case m.ID != 0:
 		c.Reason = "already_member"
@@ -386,6 +396,8 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 		c.Reason = "not_accessible"
 	case invite != 0:
 		c.InvitationID, c.Reason = invite, "invitation_pending"
+	case c.WaitID != 0:
+		c.Reason = "already_waiting"
 	case state != "OPEN":
 		c.Reason = state
 	default:
@@ -409,7 +421,7 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 		c.CanJoin = r.JoinMode == "DIRECT"
 		c.CanApply = r.JoinMode == "APPLICATION"
 	}
-	return RecruitmentView{Recruitment: r, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Remaining: r.Capacity - r.MemberCount - r.ExternalCount, Assets: assets, Owner: p, Capabilities: c}, nil
+	return RecruitmentView{Recruitment: r, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Remaining: r.Remaining(), Assets: assets, Owner: p, Capabilities: c}, nil
 }
 
 func (s *Service) Recruitment(ctx context.Context, user, id shared.ID) (RecruitmentView, error) {
@@ -423,6 +435,10 @@ func (s *Service) Recruitment(ctx context.Context, user, id shared.ID) (Recruitm
 		return RecruitmentView{}, err
 	}
 	return s.recruitmentView(db, r, user, i, m)
+}
+
+func sameTime(a, b *time.Time) bool {
+	return a == nil && b == nil || a != nil && b != nil && a.Equal(*b)
 }
 
 func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.Recruitment, error) {
@@ -457,11 +473,21 @@ func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.R
 	if r.RecruitStatus == "CLOSED" && !next.Deadline.Equal(r.Deadline) {
 		return r, shared.ErrState
 	}
-	rescheduled := !reflect.DeepEqual(r.StartAt, next.StartAt) || !reflect.DeepEqual(r.EndAt, next.EndAt) ||
+	if err := s.syncQueue(tx, r, ""); err != nil {
+		return r, err
+	}
+	if _, err := s.effectiveState(tx, &r, shared.Now()); err != nil {
+		return r, err
+	}
+	if next.Capacity < next.ExternalCount+r.MemberCount+r.Reserved {
+		return r, shared.Problem(409, "reserved_capacity")
+	}
+	rescheduled := !sameTime(r.StartAt, next.StartAt) || !sameTime(r.EndAt, next.EndAt) ||
 		r.TimeType != next.TimeType || r.TimeNote != next.TimeNote
-	critical := rescheduled || r.Location != next.Location ||
+	termsChanged := rescheduled || r.Location != next.Location ||
 		r.LocationType != next.LocationType || r.FeeType != next.FeeType || r.FeeNote != next.FeeNote ||
-		r.Requirements != next.Requirements || r.Capacity != next.Capacity
+		r.Requirements != next.Requirements
+	critical := termsChanged || r.Capacity != next.Capacity
 	scopeChanged := r.Visibility != next.Visibility
 	if (critical || scopeChanged) && !in.ConfirmChanges {
 		return r, shared.Problem(409, "confirmation_required")
@@ -503,6 +529,16 @@ func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.R
 		}); err != nil {
 			return r, err
 		}
+	}
+	change := ""
+	if termsChanged {
+		change = "terms"
+	}
+	if err := s.syncQueue(tx, r, change); err != nil {
+		return r, err
+	}
+	if _, err := s.effectiveState(tx, &r, shared.Now()); err != nil {
+		return r, err
 	}
 	return r, nil
 }
@@ -551,7 +587,14 @@ func (c Commands) StateRecruitment(user, id shared.ID, action string, version in
 			}
 		}
 	}
-	return r, tx.Save(&r).Error
+	if err := tx.Save(&r).Error; err != nil {
+		return r, err
+	}
+	if err := s.syncQueue(tx, r, ""); err != nil {
+		return r, err
+	}
+	_, err := s.effectiveState(tx, &r, shared.Now())
+	return r, err
 }
 
 func (s *Service) invalidateApplications(tx *gorm.DB, id shared.ID, reason string, match func(domain.Application) (bool, error)) error {

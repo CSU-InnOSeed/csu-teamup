@@ -16,6 +16,9 @@ const pendingActions = `
     WHERE a.id=notifications.reference AND a.status='PENDING' AND r.owner_id=notifications.user_id AND
           r.activity_status='ACTIVE' AND r.recruit_status<>'CLOSED' AND r.moderation_status='NORMAL' AND r.deadline > NOW()
  )) OR
+ (notifications.type IN ('WAITLIST_OFFER','WAITLIST_CHOOSE','WAITLIST_RECONFIRM','WAITLIST_ASK') AND EXISTS (
+    SELECT 1 FROM wait_tasks w WHERE w.kind=notifications.type AND w.reference=notifications.reference AND w.user_id=notifications.user_id
+ )) OR
  (notifications.type='INVITATION_PENDING' AND EXISTS (
     SELECT 1 FROM active_invitations i WHERE i.id=notifications.reference AND i.user_id=notifications.user_id
  )) OR

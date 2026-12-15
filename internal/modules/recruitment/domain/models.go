@@ -28,6 +28,7 @@ type RecruitmentFields struct {
 }
 
 type Recruitment struct {
+	Reserved       int       `json:"reserved_count" gorm:"-"`
 	ID             shared.ID `json:"id,string" gorm:"primaryKey;autoIncrement:false"`
 	OwnerID        shared.ID `json:"owner_id,string" gorm:"index"`
 	PublisherID    shared.ID `json:"-"`
@@ -69,6 +70,7 @@ type Draft struct {
 }
 
 type Application struct {
+	WaitRequest        string     `json:"wait_request,omitempty" gorm:"not null;default:''"`
 	IntendedRole       string     `json:"intended_role,omitempty" gorm:"not null;default:''"`
 	Held               bool       `json:"-" gorm:"not null;default:false"`
 	NudgedAt           *time.Time `json:"nudged_at,omitempty"`

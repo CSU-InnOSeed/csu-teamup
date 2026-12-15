@@ -23,6 +23,12 @@
 - `GET /team-cards` 接受 `category,q,skill,role,college,grade,hours,limit,offset`。`GET /team-cards/:id`、`/avatar` 与 `/options` 每次核对当前认证、可见范围及双向屏蔽。选项中含 `application_id` 的招募需处理原申请。
 - `POST /recruitments/:id/invitations` 提交 `user_id,role,message,version`。普通邀请不占名额，到期取 48 小时和招募截止的较早者。`GET /me/invitations` 默认查询收到的邀请，可传 `sent=1`、`focus` 和分页。`POST /invitations/:id/{accept,decline,withdraw}` 返回最终状态。满员时返回 `FULL`，申请审核型接受成功直接写成员，拒绝后同队 7 天内不能重复邀请。
 
+### 候补及空位（PRD 09）
+
+- `POST /recruitments/:id/waitlist` 提交 `version,role?,skills?,convert_id?`，仅在仍可招募且已满时开放。转候补要求明确传本人待审申请 ID。队长可 `POST /applications/:id/ask-waitlist`，申请人可 `POST /applications/:id/decline-waitlist` 保留原申请。
+- `GET /me/waitlist` 支持分页、记录 `focus` 或当次 `action`。现任队长使用 `GET /recruitments/:id/waitlist`，直接型匿名展示顺位，审批型额外展示本人同意填写的技能与角色。
+- `POST /waitlist/:id/{offer,accept,withdraw,reconfirm}` 提交候补记录 `version`，确认、放弃邀约或重新确认时同时提交当次 `action_id`。窗口为 30 分钟与剩余招募时间的较小者，到期即无效。`reserved_count` 为保留席位，`remaining_count` 已扣除在队人数、平台外人数和有效保留。直接型优先顺延，审批型由队长选择后才保留。
+
 ### 学生端接口一览
 
 | 方法与相对路径 | 请求与用途 |

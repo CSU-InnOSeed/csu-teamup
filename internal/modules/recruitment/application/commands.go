@@ -39,6 +39,7 @@ func (s *Service) Command(ctx context.Context, actor accountdomain.Principal, ac
 		return nil, shared.ErrInvalid
 	}
 	var result json.RawMessage
+	var rejection error
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(storage.TeamWriteLock).Error; err != nil {
 			return err
@@ -71,6 +72,13 @@ func (s *Service) Command(ctx context.Context, actor accountdomain.Principal, ac
 			}
 		}
 		value, err := run(Commands{service: s, tx: tx})
+		if err == errQueuePriority {
+			rejection = shared.ErrFull
+			if key != "" {
+				return tx.Delete(&record).Error
+			}
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -80,5 +88,8 @@ func (s *Service) Command(ctx context.Context, actor accountdomain.Principal, ac
 		}
 		return tx.Model(&record).Update("response", result).Error
 	})
+	if err == nil && rejection != nil {
+		return nil, rejection
+	}
 	return result, err
 }

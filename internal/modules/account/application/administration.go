@@ -212,10 +212,10 @@ func (s *Service) RequestDeletion(ctx context.Context, p domain.Principal, proof
 			}
 		}
 		t := shared.Now()
-		if err := s.Recruitment.DetachUser(tx, u.ID, false, "account_deletion"); err != nil {
+		if err := tx.Model(&u).Updates(map[string]any{"status": "DELETION_PENDING", "deletion_requested_at": t, "auth_version": u.AuthVersion + 1}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&u).Updates(map[string]any{"status": "DELETION_PENDING", "deletion_requested_at": t, "auth_version": u.AuthVersion + 1}).Error
+		return s.Recruitment.DetachUser(tx, u.ID, false, "account_deletion")
 	})
 }
 

@@ -38,5 +38,8 @@ func AccountCounts(db *gorm.DB, user shared.ID) (domain.AccountCounts, error) {
 	if err := db.Table("active_invitations").Where("user_id=?", user).Count(&counts.PendingInvitations).Error; err != nil {
 		return counts, err
 	}
+	if err := db.Table("wait_tasks").Where("user_id=?", user).Count(&counts.PendingWaitlist).Error; err != nil {
+		return counts, err
+	}
 	return counts, nil
 }

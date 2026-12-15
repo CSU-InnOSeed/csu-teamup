@@ -22,6 +22,7 @@ type InviteInput struct {
 }
 
 type InviteOption struct {
+	WaitID        shared.ID    `json:"wait_id,string,omitempty"`
 	Team          *TeamSummary `json:"team"`
 	ExpiresAt     time.Time    `json:"expires_at"`
 	ApplicationID shared.ID    `json:"application_id,string,omitempty"`
@@ -45,7 +46,15 @@ func (s *Service) invitationOption(tx *gorm.DB, r domain.Recruitment, peer share
 	if err := s.eligibility(tx, r, peer); err != nil {
 		return option, err
 	}
-	if err := s.joinable(tx, r); err != nil {
+	if entry, err := waitingFor(tx, r.ID, peer); err != nil {
+		return option, err
+	} else if entry != 0 {
+		state, err := s.effectiveState(tx, &r, shared.Now())
+		option.WaitID = entry
+		option.Team = summary(r, state)
+		return option, err
+	}
+	if err := s.joinable(tx, &r); err != nil {
 		return option, err
 	}
 	var barred bool
@@ -130,6 +139,9 @@ func (c Commands) Invite(user, id shared.ID, in InviteInput) (domain.Invitation,
 	if err != nil {
 		return x, err
 	}
+	if option.WaitID != 0 {
+		return x, shared.Problem(409, "already_waiting")
+	}
 	if option.ApplicationID != 0 {
 		return x, shared.Problem(409, "application_pending")
 	}
@@ -187,7 +199,7 @@ func (s *Service) Invitations(ctx context.Context, user shared.ID, sent bool, fo
 			return nil, err
 		}
 		if err == nil && !blocked && x.Status != "INVALIDATED" {
-			state, err := s.effectiveState(db, r, shared.Now())
+			state, err := s.effectiveState(db, &r, shared.Now())
 			if err != nil {
 				return nil, err
 			}
@@ -255,7 +267,10 @@ func (c Commands) DecideInvitation(user, id shared.ID, action string) (domain.In
 		if err := s.eligibility(tx, r, user); err != nil {
 			return x, err
 		}
-		if err := s.joinable(tx, r); errors.Is(err, shared.ErrFull) {
+		if err := s.syncQueue(tx, r, ""); err != nil {
+			return x, err
+		}
+		if err := s.joinable(tx, &r); errors.Is(err, shared.ErrFull) {
 			return finish("FULL", "INVITATION_FULL", x.OwnerID)
 		} else if err != nil {
 			return x, err
@@ -274,6 +289,10 @@ func (c Commands) DecideInvitation(user, id shared.ID, action string) (domain.In
 
 func (s *Service) EligibleMail(tx *gorm.DB, j notify.MailTask, now time.Time) (bool, error) {
 	switch j.Kind {
+	case "WAITLIST_OFFER":
+		var valid bool
+		err := tx.Raw("SELECT EXISTS (SELECT 1 FROM wait_tasks WHERE kind='WAITLIST_OFFER' AND user_id=? AND reference=?)", j.UserID, j.Reference).Scan(&valid).Error
+		return valid, err
 	case "INVITATION_PENDING":
 		id, err := pendingInvite(tx, j.RecruitmentID, j.UserID)
 		if err != nil || id != j.Reference {
@@ -283,7 +302,7 @@ func (s *Service) EligibleMail(tx *gorm.DB, j notify.MailTask, now time.Time) (b
 		if err := tx.Take(&r, "id=?", j.RecruitmentID).Error; err != nil {
 			return false, err
 		}
-		state, err := s.effectiveState(tx, r, now)
+		state, err := s.effectiveState(tx, &r, now)
 		return state == "OPEN", err
 	}
 	return true, nil

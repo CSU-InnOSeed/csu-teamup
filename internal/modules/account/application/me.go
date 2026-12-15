@@ -78,5 +78,5 @@ func (s *Service) MyAccount(ctx context.Context, user shared.ID) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"account": u, "verification": verification, "owned_count": counts.Owned, "joined_count": counts.Joined, "pending_applications": counts.PendingApplications, "pending_transfers": counts.PendingTransfers, "pending_invitations": counts.PendingInvitations}, nil
+	return map[string]any{"account": u, "verification": verification, "owned_count": counts.Owned, "joined_count": counts.Joined, "pending_applications": counts.PendingApplications, "pending_transfers": counts.PendingTransfers, "pending_invitations": counts.PendingInvitations, "pending_waitlist": counts.PendingWaitlist}, nil
 }

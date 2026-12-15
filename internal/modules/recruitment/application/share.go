@@ -25,7 +25,7 @@ func (s *Service) Share(ctx context.Context, user, id shared.ID) (map[string]any
 	if r.Visibility != "PUBLIC" {
 		return out, nil
 	}
-	state, err := s.effectiveState(db, r, shared.Now())
+	state, err := s.effectiveState(db, &r, shared.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func (s *Service) Resumes(ctx context.Context, user shared.ID) ([]ResumeView, er
 		v := ResumeView{ResumeIntent: item}
 		r, _, err := s.Readable(tx, user, item.RecruitmentID)
 		if err == nil {
-			state, err := s.effectiveState(tx, r, shared.Now())
+			state, err := s.effectiveState(tx, &r, shared.Now())
 			if err != nil {
 				return nil, err
 			}

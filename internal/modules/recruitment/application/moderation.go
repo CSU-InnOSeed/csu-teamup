@@ -64,6 +64,9 @@ func (s *Service) hide(tx *gorm.DB, r domain.Recruitment, reason string) error {
 	if err := s.invalidateApplications(tx, r.ID, "recruitment_hidden", nil); err != nil {
 		return err
 	}
+	if err := s.syncQueue(tx, r, ""); err != nil {
+		return err
+	}
 	if err := tx.Model(&domain.Transfer{}).Where("recruitment_id=? AND status='PENDING'", r.ID).Update("status", "INVALIDATED").Error; err != nil {
 		return err
 	}
@@ -71,6 +74,9 @@ func (s *Service) hide(tx *gorm.DB, r domain.Recruitment, reason string) error {
 }
 
 func (s *Service) DetachUser(tx *gorm.DB, user shared.ID, removed bool, reason string) error {
+	if err := s.refreshWaiters(tx, user, 0); err != nil {
+		return err
+	}
 	if err := disableCard(tx, user); err != nil {
 		return err
 	}
@@ -106,6 +112,9 @@ func (s *Service) PauseOwned(tx *gorm.DB, user shared.ID) error {
 	}
 	if err := tx.Model(&domain.Recruitment{}).Where("owner_id=? AND activity_status='ACTIVE' AND recruit_status='OPEN'", user).
 		Updates(map[string]any{"recruit_status": "PAUSED", "version": gorm.Expr("version+1")}).Error; err != nil {
+		return err
+	}
+	if err := s.refreshWaiters(tx, user, 0); err != nil {
 		return err
 	}
 	return tx.Model(&domain.Transfer{}).Where("(from_user=? OR to_user=?) AND status='PENDING'", user, user).Update("status", "INVALIDATED").Error

@@ -49,7 +49,7 @@ func (s *Service) notRemoved(tx *gorm.DB, recruit, user shared.ID) error {
 	return nil
 }
 
-func (s *Service) joinable(tx *gorm.DB, r domain.Recruitment) error {
+func (s *Service) joinable(tx *gorm.DB, r *domain.Recruitment) error {
 	state, err := s.effectiveState(tx, r, shared.Now())
 	if err != nil {
 		return err
@@ -102,6 +102,14 @@ func (c Commands) Join(user, id shared.ID, in JoinInput, direct bool) (domain.Ap
 	} else if pending != 0 {
 		return a, shared.Problem(409, "invitation_pending")
 	}
+	if err := s.syncQueue(tx, r, ""); err != nil {
+		return a, err
+	}
+	if entry, err := waitingFor(tx, id, user); err != nil {
+		return a, err
+	} else if entry != 0 {
+		return a, shared.Problem(409, "already_waiting")
+	}
 	if !direct {
 		err := tx.Take(&a, "recruitment_id=? AND user_id=? AND status='PENDING'", id, user).Error
 		if err == nil {
@@ -114,7 +122,10 @@ func (c Commands) Join(user, id shared.ID, in JoinInput, direct bool) (domain.Ap
 			return a, err
 		}
 	}
-	if err := s.joinable(tx, r); err != nil {
+	if err := s.joinable(tx, &r); err != nil {
+		if direct && err == shared.ErrFull {
+			return a, errQueuePriority
+		}
 		return a, err
 	}
 	if in.Version != r.Version {
@@ -191,7 +202,11 @@ func (s *Service) addMember(tx *gorm.DB, r domain.Recruitment, user shared.ID, t
 	if err := tx.Create(&m).Error; err != nil {
 		return err
 	}
-	return tx.Model(&r).Update("member_count", r.MemberCount+1).Error
+	r.MemberCount++
+	if err := tx.Model(&r).Update("member_count", r.MemberCount).Error; err != nil {
+		return err
+	}
+	return s.syncQueue(tx, r, "")
 }
 
 func (s *Service) applicationResult(tx *gorm.DB, a domain.Application, status, reason string) error {
@@ -256,7 +271,7 @@ func (c Commands) DecideApplication(user, id shared.ID, action, reason string) (
 			}
 			return a, err
 		}
-		if err := s.joinable(tx, r); err != nil {
+		if err := s.joinable(tx, &r); err != nil {
 			return a, err
 		}
 		if err := s.addMember(tx, r, a.UserID, shared.Now()); err != nil {
@@ -325,7 +340,11 @@ func (s *Service) endMembership(tx *gorm.DB, r domain.Recruitment, user shared.I
 	if err := tx.Model(&m).Updates(map[string]any{"left_at": shared.Now(), "exit_reason": reason, "removed": removed}).Error; err != nil {
 		return err
 	}
-	if err := tx.Model(&r).Update("member_count", r.MemberCount-1).Error; err != nil {
+	r.MemberCount--
+	if err := tx.Model(&r).Update("member_count", r.MemberCount).Error; err != nil {
+		return err
+	}
+	if err := s.syncQueue(tx, r, ""); err != nil {
 		return err
 	}
 	if err := tx.Model(&domain.Transfer{}).Where("recruitment_id=? AND to_user=? AND status='PENDING'", r.ID, user).Update("status", "INVALIDATED").Error; err != nil {
@@ -367,6 +386,7 @@ func (s *Service) Members(ctx context.Context, user, id shared.ID) ([]MemberView
 }
 
 type ApplicationView struct {
+	CanWait bool `json:"can_wait"`
 	domain.Application
 	Team              *TeamSummary           `json:"team,omitempty"`
 	HeldForReview     bool                   `json:"held,omitempty"`
@@ -435,7 +455,7 @@ func (s *Service) Applications(ctx context.Context, user, id shared.ID, filter A
 		if err != nil {
 			return nil, err
 		}
-		state, err := s.effectiveState(db, r, shared.Now())
+		state, err := s.effectiveState(db, &r, shared.Now())
 		if err != nil {
 			return nil, err
 		}

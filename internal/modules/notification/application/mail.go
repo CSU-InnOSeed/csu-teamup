@@ -134,7 +134,7 @@ func mailPath(j domain.MailTask) string {
 	case "INVITATION_PENDING":
 		return "/me/invitations?focus=" + shared.Number(j.Reference)
 	case "WAITLIST_OFFER":
-		return "/me/applications?tab=waitlist"
+		return "/me/applications?tab=waitlist&action=" + shared.Number(j.Reference)
 	case "ACTIVITY_START", "OCCURRENCE_CHANGED", "OCCURRENCE_CANCELLED":
 		return "/me/calendar?focus=" + shared.Number(j.Reference)
 	}

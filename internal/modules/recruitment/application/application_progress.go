@@ -14,6 +14,7 @@ import (
 
 // TeamSummary deliberately excludes contact information, precise location and member profiles.
 type TeamSummary struct {
+	Reserved     int       `json:"reserved_count"`
 	ID           shared.ID `json:"id,string"`
 	Title        string    `json:"title"`
 	School       string    `json:"school_name"`
@@ -28,7 +29,7 @@ type TeamSummary struct {
 }
 
 func summary(r domain.Recruitment, state string) *TeamSummary {
-	return &TeamSummary{ID: r.ID, Title: r.Title, School: r.SchoolName, LocationType: r.LocationType, Deadline: r.Deadline, Confirmed: r.MemberCount + r.ExternalCount, Capacity: r.Capacity, Remaining: r.Capacity - r.MemberCount - r.ExternalCount, Status: state, JoinMode: r.JoinMode, Version: r.Version}
+	return &TeamSummary{Reserved: r.Reserved, ID: r.ID, Title: r.Title, School: r.SchoolName, LocationType: r.LocationType, Deadline: r.Deadline, Confirmed: r.MemberCount + r.ExternalCount, Capacity: r.Capacity, Remaining: r.Remaining(), Status: state, JoinMode: r.JoinMode, Version: r.Version}
 }
 
 func pending(a domain.Application, r domain.Recruitment, now time.Time) bool {
@@ -61,6 +62,17 @@ func (s *Service) applicationOptions(tx *gorm.DB, viewer shared.ID, owner bool, 
 			return err
 		}
 		v.CanChat = !blocked
+		if !blocked && v.RecruitmentStatus == "FULL" {
+			var cap Capabilities
+			if err := s.waitCapabilities(tx, r, a.UserID, "FULL", &cap); err != nil {
+				return err
+			}
+			i, err := s.Campus.Identity(tx, a.UserID)
+			if err != nil {
+				return err
+			}
+			v.CanWait = cap.CanWait && cap.ConvertID == a.ID && i.Valid(now) && scopeAllows(r, i, now)
+		}
 		v.CanNudge = !owner && nudgeAllowed(a, v.RecruitmentStatus, blocked, now)
 	}
 	if !owner && !v.CurrentMember && a.Status == "INVALIDATED" && v.RecruitmentStatus == "OPEN" && r.JoinMode == "APPLICATION" {
@@ -110,7 +122,7 @@ func (c Commands) MarkApplication(user, id shared.ID, action string) error {
 		if err = s.eligibility(tx, r, user); err != nil {
 			return err
 		}
-		state, err := s.effectiveState(tx, r, now)
+		state, err := s.effectiveState(tx, &r, now)
 		if err != nil {
 			return err
 		}

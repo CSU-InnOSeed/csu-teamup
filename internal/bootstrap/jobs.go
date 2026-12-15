@@ -14,6 +14,21 @@ import (
 )
 
 func (s Modules) RunJobs(ctx context.Context, log *slog.Logger) {
+	// An SMTP timeout must not delay a waiting student's confirmation window.
+	go func() {
+		ticks := time.NewTicker(15 * time.Second)
+		defer ticks.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticks.C:
+				if err := s.Recruitment.MaintainWaitlists(s.Account.DB.WithContext(ctx)); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "waitlist maintenance failed", "error_type", errorType(err))
+				}
+			}
+		}
+	}()
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
@@ -43,13 +58,16 @@ func (s Modules) Maintain(ctx context.Context) error {
 	t := shared.Now()
 	db := s.Account.DB.WithContext(ctx)
 	var combined error
-	if err := s.Notification.Deliver(ctx, t); err != nil {
-		combined = errors.Join(combined, err)
-	}
 	if err := s.Campus.MaintainVerifications(db, t); err != nil {
 		combined = errors.Join(combined, err)
 	}
+	if err := s.Recruitment.MaintainWaitlists(db); err != nil {
+		combined = errors.Join(combined, err)
+	}
 	if err := s.Recruitment.MaintainRecruitments(db, t); err != nil {
+		combined = errors.Join(combined, err)
+	}
+	if err := s.Notification.Deliver(ctx, shared.Now()); err != nil {
 		combined = errors.Join(combined, err)
 	}
 	if err := s.maintainPrivacy(db, t); err != nil {

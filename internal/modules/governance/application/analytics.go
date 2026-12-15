@@ -176,7 +176,7 @@ func (s *Service) Overview(ctx context.Context) (map[string]int64, error) {
 		{"open_reports", db.Model(&domain.Report{}).Where("status IN ('OPEN','IN_REVIEW')")},
 		{"open_feedback", db.Model(&domain.Feedback{}).Where("status='OPEN'")},
 		{"deletion_requests", db.Model(&accountdomain.User{}).Where("status='DELETION_PENDING'")},
-		{"active_recruitments", db.Model(&recruitmentdomain.Recruitment{}).Where("activity_status='ACTIVE' AND moderation_status='NORMAL' AND recruit_status='OPEN' AND deadline>? AND member_count+external_count<capacity", t)},
+		{"active_recruitments", db.Model(&recruitmentdomain.Recruitment{}).Where("activity_status='ACTIVE' AND moderation_status='NORMAL' AND recruit_status='OPEN' AND deadline>? AND EXISTS (SELECT 1 FROM team_availability v JOIN active_students a ON a.user_id=recruitments.owner_id WHERE v.id=recruitments.id AND v.remaining>0)", t)},
 		{"asset_cleanup_failures", db.Model(&assetdomain.Asset{}).Where("delete_failures>0")},
 	} {
 		var count int64

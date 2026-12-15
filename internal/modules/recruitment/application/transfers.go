@@ -124,6 +124,10 @@ func (c Commands) DecideTransfer(user, id shared.ID, action string, in TransferI
 		if err := s.transferApplications(tx, r.ID, user); err != nil {
 			return t, err
 		}
+		r.OwnerID = user
+		if err := s.syncQueue(tx, r, "transfer"); err != nil {
+			return t, err
+		}
 		if err := s.notifyMembers(tx, r, "TRANSFER_ACCEPTED", t.ID); err != nil {
 			return t, err
 		}

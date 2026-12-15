@@ -84,7 +84,7 @@ func (r Recruitment) StateAt(t time.Time) string {
 		return r.RecruitStatus
 	case !t.Before(r.Deadline):
 		return "EXPIRED"
-	case r.MemberCount+r.ExternalCount >= r.Capacity:
+	case r.Remaining() <= 0:
 		return "FULL"
 	default:
 		return "OPEN"
