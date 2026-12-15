@@ -34,11 +34,22 @@ func (s *Service) Share(ctx context.Context, user, id shared.ID) (map[string]any
 	if r.LocationType == "ONLINE" {
 		place = "线上"
 	}
-	out["public"] = map[string]any{
+	public := map[string]any{
 		"category": r.Category, "place": place, "start_at": r.StartAt, "end_at": r.EndAt,
 		"time_type": r.TimeType, "time_note": r.TimeNote, "deadline": r.Deadline,
 		"remaining_count": summary(r, state).Remaining, "role": r.Extra["role"], "status": state,
 	}
+	if r.TimeType == "WEEKLY" {
+		slots, err := remainingSlots(db, r, shared.Now())
+		if err != nil {
+			return nil, err
+		}
+		// Posters show only the next confirmed date, never an obsolete rule.
+		public["sessions"] = slots[:min(len(slots), 1)]
+		delete(public, "start_at")
+		delete(public, "end_at")
+	}
+	out["public"] = public
 	return out, nil
 }
 

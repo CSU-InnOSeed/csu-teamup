@@ -37,11 +37,27 @@ func (f *RecruitmentFields) Validate(category string, published, previousDeadlin
 			return shared.ErrInvalid
 		}
 	}
+	if f.TimeType != "WEEKLY" {
+		f.Weekday = 0
+		f.RepeatUntil = ""
+	}
+	var lastEnd *time.Time
 	switch f.TimeType {
 	case "FIXED":
 		if f.StartAt == nil || f.EndAt == nil || !f.EndAt.After(*f.StartAt) {
 			return shared.ErrInvalid
 		}
+		lastEnd = f.EndAt
+	case "WEEKLY":
+		series, err := f.Schedule()
+		if err != nil {
+			return err
+		}
+		lastEnd = &series[len(series)-1].EndAt
+		if previousDeadline.IsZero() && !f.StartAt.After(now) {
+			return shared.Problem(422, "weekly_start_past")
+		}
+		f.TimeNote = ""
 	case "RECURRING":
 		if !shared.ValidLength(strings.TrimSpace(f.TimeNote), 1, 100) || f.EndAt != nil {
 			return shared.ErrInvalid
@@ -54,17 +70,17 @@ func (f *RecruitmentFields) Validate(category string, published, previousDeadlin
 		return shared.ErrInvalid
 	}
 	limit := published.AddDate(0, 0, 90)
-	if f.EndAt != nil {
-		if !f.EndAt.After(now) {
+	if lastEnd != nil {
+		if !lastEnd.After(now) {
 			return shared.Problem(422, "invalid_end_at")
 		}
-		if f.EndAt.Before(limit) {
-			limit = *f.EndAt
+		if lastEnd.Before(limit) {
+			limit = *lastEnd
 		}
 	}
 	if f.Deadline.IsZero() {
 		f.Deadline = limit
-		if f.EndAt == nil {
+		if lastEnd == nil {
 			f.Deadline = published.AddDate(0, 0, 7)
 		}
 	}

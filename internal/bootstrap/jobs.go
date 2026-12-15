@@ -70,6 +70,9 @@ func (s Modules) Maintain(ctx context.Context) error {
 	if err := s.Recruitment.MaintainFavorites(db, t); err != nil {
 		combined = errors.Join(combined, err)
 	}
+	if err := s.Recruitment.MaintainCalendar(db, t); err != nil {
+		combined = errors.Join(combined, err)
+	}
 	if err := s.Notification.Deliver(ctx, shared.Now()); err != nil {
 		combined = errors.Join(combined, err)
 	}

@@ -8,6 +8,15 @@ import (
 )
 
 func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
+	if err := tx.Delete(&domain.CalendarPreferences{}, "user_id=?", user).Error; err != nil {
+		return err
+	}
+	if err := tx.Delete(&domain.StartReminder{}, "user_id=?", user).Error; err != nil {
+		return err
+	}
+	if err := tx.Delete(&domain.Attendance{}, "membership_id IN (SELECT id FROM memberships WHERE user_id=?)", user).Error; err != nil {
+		return err
+	}
 	for _, model := range []any{&domain.Favorite{}, &domain.FavoriteEvent{}, &domain.SubscriptionMatch{}, &domain.Subscription{}} {
 		if err := tx.Delete(model, "user_id=?", user).Error; err != nil {
 			return err
@@ -65,6 +74,14 @@ func (s *Service) PurgeExpired(tx *gorm.DB, at time.Time) error {
 			continue
 		}
 		if err := s.Asset.ReleaseRecruitmentAssets(tx, r.ID, at); err != nil {
+			return err
+		}
+		for _, model := range []any{&domain.Attendance{}, &domain.StartReminder{}} {
+			if err := tx.Delete(model, "occurrence_id IN (SELECT id FROM occurrences WHERE recruitment_id=?)", r.ID).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Delete(&domain.Occurrence{}, "recruitment_id=?", r.ID).Error; err != nil {
 			return err
 		}
 		for _, model := range []any{&domain.Favorite{}, &domain.WaitEntry{}, &domain.WaitPrompt{}, &domain.Invitation{}, &domain.Application{}, &domain.Membership{}, &domain.Transfer{}, &domain.Contact{}} {

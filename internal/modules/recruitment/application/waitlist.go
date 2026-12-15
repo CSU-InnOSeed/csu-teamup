@@ -21,8 +21,9 @@ type WaitInput struct {
 }
 
 type WaitDecision struct {
-	Version  int       `json:"version"`
-	ActionID shared.ID `json:"action_id,string,omitempty"`
+	ConfirmConflict bool      `json:"confirm_conflict"`
+	Version         int       `json:"version"`
+	ActionID        shared.ID `json:"action_id,string,omitempty"`
 }
 
 func (s *Service) waitCapabilities(tx *gorm.DB, r domain.Recruitment, user shared.ID, state string, c *Capabilities) error {
@@ -241,6 +242,9 @@ func (c Commands) DecideWait(user, id shared.ID, action string, in WaitDecision)
 			w.Status = "WITHDRAWN"
 		}
 	case "accept":
+		if err := acknowledgeOverlap(tx, user, r.ID, in.ConfirmConflict); err != nil {
+			return w, err
+		}
 		if !w.CanAccept(in.ActionID, shared.Now()) || r.MemberCount+r.ExternalCount >= r.Capacity {
 			return w, shared.ErrState
 		}

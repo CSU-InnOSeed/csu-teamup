@@ -97,6 +97,9 @@ func (c Commands) Publish(user shared.ID, in RecruitInput) (domain.Recruitment, 
 	if err := tx.Create(&r).Error; err != nil {
 		return r, err
 	}
+	if err := s.plan(tx, r, nil); err != nil {
+		return r, err
+	}
 	if err := tx.Create(&domain.Membership{ID: s.ID(), RecruitmentID: r.ID, UserID: user, Role: "OWNER", JoinedAt: t}).Error; err != nil {
 		return r, err
 	}
@@ -260,9 +263,11 @@ func browseQuery(db *gorm.DB, p Browse, i campusdomain.Identity, t time.Time) (*
 		if p.Time == "week" {
 			days = 7
 		}
-		q = q.Where("start_at>=? AND start_at<?", start, start.AddDate(0, 0, days))
+		q = q.Where(`EXISTS(SELECT 1 FROM occurrences o WHERE o.recruitment_id=recruitments.id
+		 AND o.status='SCHEDULED' AND o.start_at>=? AND o.start_at<?
+		 AND (recruitments.time_type<>'WEEKLY' OR o.start_at>?))`, start, start.AddDate(0, 0, days), t)
 	case "recurring":
-		q = q.Where("time_type IN ('RECURRING','FLEXIBLE')")
+		q = q.Where("time_type IN ('RECURRING','FLEXIBLE','WEEKLY')")
 	default:
 		return nil, shared.ErrInvalid
 	}
@@ -336,7 +341,8 @@ type Capabilities struct {
 }
 
 type RecruitmentView struct {
-	Favorited bool `json:"favorited"`
+	Sessions  []domain.Slot `json:"sessions"`
+	Favorited bool          `json:"favorited"`
 	domain.Recruitment
 	Status       string                `json:"status"`
 	Confirmed    int                   `json:"confirmed_count"`
@@ -441,7 +447,11 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 		c.CanJoin = r.JoinMode == "DIRECT"
 		c.CanApply = r.JoinMode == "APPLICATION"
 	}
-	return RecruitmentView{Favorited: saved, Recruitment: r, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Remaining: r.Remaining(), Assets: assets, Owner: p, Capabilities: c}, nil
+	slots, err := remainingSlots(tx, r, t)
+	if err != nil {
+		return RecruitmentView{}, err
+	}
+	return RecruitmentView{Sessions: slots, Favorited: saved, Recruitment: r, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Remaining: r.Remaining(), Assets: assets, Owner: p, Capabilities: c}, nil
 }
 
 func (s *Service) Recruitment(ctx context.Context, user, id shared.ID) (RecruitmentView, error) {
@@ -503,7 +513,10 @@ func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.R
 		return r, shared.Problem(409, "reserved_capacity")
 	}
 	rescheduled := !sameTime(r.StartAt, next.StartAt) || !sameTime(r.EndAt, next.EndAt) ||
-		r.TimeType != next.TimeType || r.TimeNote != next.TimeNote
+		r.TimeType != next.TimeType || r.TimeNote != next.TimeNote || r.Weekday != next.Weekday || r.RepeatUntil != next.RepeatUntil
+	if next.TimeType == "WEEKLY" && (r.TimeType != "WEEKLY" || !sameTime(r.StartAt, next.StartAt)) && !next.StartAt.After(shared.Now()) {
+		return r, shared.Problem(422, "weekly_start_past")
+	}
 	termsChanged := rescheduled || r.Location != next.Location ||
 		r.LocationType != next.LocationType || r.FeeType != next.FeeType || r.FeeNote != next.FeeNote ||
 		r.Requirements != next.Requirements
@@ -517,6 +530,7 @@ func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.R
 			return r, err
 		}
 	}
+	previous := r.RecruitmentFields
 	r.RecruitmentFields = next
 	r.Version++
 	if in.Assets != nil {
@@ -532,6 +546,11 @@ func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.R
 		return r, err
 	}
 	if critical {
+		if rescheduled {
+			if err := s.plan(tx, r, &previous); err != nil {
+				return r, err
+			}
+		}
 		if err := s.invalidateApplications(tx, r.ID, "recruitment_changed", nil); err != nil {
 			return r, err
 		}
@@ -599,6 +618,9 @@ func (c Commands) StateRecruitment(user, id shared.ID, action string, version in
 			return r, err
 		}
 		if r.ActivityStatus != "ACTIVE" {
+			if err := endSchedule(tx, r); err != nil {
+				return r, err
+			}
 			if err := tx.Model(&domain.Transfer{}).Where("recruitment_id=? AND status='PENDING'", r.ID).Update("status", "INVALIDATED").Error; err != nil {
 				return r, err
 			}

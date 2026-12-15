@@ -35,6 +35,20 @@
 - `GET /me/subscriptions` 接受分页与 `focus`，`POST` 创建，`PATCH /me/subscriptions/:id` 修改名字、暂停或修改条件，`DELETE` 提交当前 `version`。筛选参数为 `school_id,campus_id,city_id,category,q,time,location_type,join_mode,include_full`，另含 `name,paused,version`。相同条件返回已有记录并标记 `existing`，不可用条件标记 `needs_update`。自动定位排序和分页游标不参与匹配。
 - 仅发布时匹配当前有效订阅。命中多个条件只产生一次 `SUBSCRIPTION_MATCH`，发送邮件前再次核对订阅、可见性和成员关系。
 
+### 活动日程与出席（PRD 10）
+
+所有时间戳使用带时区的 RFC 3339，日期和每周规则按北京时间解释。旧 `RECURRING` 与 `FLEXIBLE` 仍显示文字说明。`FIXED` 产生一场并允许跨日。`WEEKLY` 传首次 `start_at`、同日 `end_at`、`weekday`（周一为 1）和 `repeat_until`（含当天，YYYY-MM-DD），每周一次，最多 26 场。招募截止不得超过最后一场结束和发布后 90 天。每周队伍的 `sessions` 返回尚未结束的有效场次，实际时间以场次为准。
+
+| 接口 | 行为 |
+| --- | --- |
+| GET `/me/calendar?team_id=&date=` | 当前成员的 `items` 和未指定日期时的 `undated`。日期过滤包括跨入当天的场次。招募关闭不移除日程 |
+| GET `/occurrences/:id` | 校验当前成员关系，提供本人出席状态、是否可操作和排期版本。仅现任队长可见 `roster` 及 `external_count` |
+| POST `/occurrences/:id/attendance` | 传场次 `version` 和 `response`，可选 `GOING`、`LEAVE`、`PENDING`。开始或取消后只读，请假不释放席位 |
+| POST `/occurrences/:id/{reschedule,cancel}` | 队长传 `version, team_version, confirm=true, scope=ONE` 或 `FUTURE`。改期另传 `start_at, end_at`。调整系列须重新评估未决申请、邀请和候补。全部剩余周次取消时停止招募，单次指定活动取消沿用原活动取消流程 |
+| GET `/recruitments/:id/conflicts` | 仅本人可读。申请、直接加入、接受邀请和确认候补前检查冲突，未传 `confirm_conflict=true` 且有冲突时返回 409。审批入队时仍有冲突则单独通知申请人 |
+| GET、PUT `/me/calendar-preferences` | 学生的站内提醒开关 `day`（24 小时）、`short`（2 小时）及 `version`。两项默认开启，业务邮件另需订阅 `starts` |
+| GET `/occurrences/:id/export` | 下载单场日历快照。每周活动可加 `?remaining=1` 导出尚未结束的有效场次。取消、待定和已离队不能导出 |
+
 ### 学生端接口一览
 
 | 方法与相对路径 | 请求与用途 |

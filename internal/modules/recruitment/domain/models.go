@@ -8,6 +8,8 @@ import (
 )
 
 type RecruitmentFields struct {
+	Weekday       int               `json:"weekday,omitempty" gorm:"not null;default:0"`
+	RepeatUntil   string            `json:"repeat_until,omitempty" gorm:"not null;default:''"`
 	Title         string            `json:"title"`
 	Description   string            `json:"description"`
 	Requirements  string            `json:"requirements"`

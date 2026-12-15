@@ -52,6 +52,9 @@ func (s *Service) Moderation(ctx context.Context, admin, id shared.ID, hide bool
 }
 
 func (s *Service) hide(tx *gorm.DB, r domain.Recruitment, reason string) error {
+	if err := skipCalendarMail(tx.Where("recruitment_id=?", r.ID)); err != nil {
+		return err
+	}
 	r.ModerationStatus = "HIDDEN"
 	r.ModerationReason = reason
 	if r.RecruitStatus == "OPEN" {

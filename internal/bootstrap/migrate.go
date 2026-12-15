@@ -26,7 +26,7 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		if err := tx.Raw("SELECT COALESCE(MAX(version), 0) FROM schema_versions").Scan(&version).Error; err != nil {
 			return err
 		}
-		if version >= 12 {
+		if version >= 13 {
 			return nil
 		}
 		if version < 1 {
@@ -186,6 +186,14 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 				return err
 			}
 			if err := tx.Exec("INSERT INTO schema_versions VALUES (12)").Error; err != nil {
+				return err
+			}
+		}
+		if version < 13 {
+			if err := recruitmentstore.MigrateCalendar(tx); err != nil {
+				return err
+			}
+			if err := tx.Exec("INSERT INTO schema_versions VALUES (13)").Error; err != nil {
 				return err
 			}
 		}

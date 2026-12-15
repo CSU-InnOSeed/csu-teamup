@@ -217,7 +217,7 @@ func (s *Service) Invitations(ctx context.Context, user shared.ID, sent bool, fo
 	return out, nil
 }
 
-func (c Commands) DecideInvitation(user, id shared.ID, action string) (domain.Invitation, error) {
+func (c Commands) DecideInvitation(user, id shared.ID, action string, confirmConflict bool) (domain.Invitation, error) {
 	s, tx := c.service, c.tx
 	var x domain.Invitation
 	var r domain.Recruitment
@@ -275,6 +275,9 @@ func (c Commands) DecideInvitation(user, id shared.ID, action string) (domain.In
 		} else if err != nil {
 			return x, err
 		}
+		if err := acknowledgeOverlap(tx, user, r.ID, confirmConflict); err != nil {
+			return x, err
+		}
 		if err := s.addMember(tx, r, user, now); err != nil {
 			return x, err
 		}
@@ -289,6 +292,8 @@ func (c Commands) DecideInvitation(user, id shared.ID, action string) (domain.In
 
 func (s *Service) EligibleMail(tx *gorm.DB, j notify.MailTask, now time.Time) (bool, error) {
 	switch j.Kind {
+	case "ACTIVITY_START", "OCCURRENCE_CANCELLED", "OCCURRENCE_CHANGED":
+		return s.calendarMail(tx, j, now)
 	case "FAVORITE_LOW", "FAVORITE_OPEN", "FAVORITE_DEADLINE":
 		return s.validFavoriteMail(tx, j, now)
 	case "SUBSCRIPTION_MATCH":

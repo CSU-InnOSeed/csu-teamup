@@ -59,7 +59,13 @@ func registerInvitations(u *gin.RouterGroup, s *app.Service) {
 	for _, action := range []string{"accept", "decline", "withdraw"} {
 		u.POST("/invitations/:id/"+action, transport.ParameterIDs("id"), func(c *gin.Context) {
 			id := transport.IDParam(c, "id")
-			command(s, c, 200, id, nil, func(team app.Commands) (any, error) { return team.DecideInvitation(transport.Actor(c), id, action) })
+			if in, ok := transport.Body[struct {
+				ConfirmConflict bool `json:"confirm_conflict"`
+			}](c, true); ok {
+				command(s, c, 200, id, in, func(team app.Commands) (any, error) {
+					return team.DecideInvitation(transport.Actor(c), id, action, in.ConfirmConflict)
+				})
+			}
 		})
 	}
 }

@@ -13,6 +13,7 @@ import (
 )
 
 type Service struct {
+	Website      string
 	Asset        assetService
 	Bindings     assetBindings
 	DB           *gorm.DB

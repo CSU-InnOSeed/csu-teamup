@@ -15,9 +15,10 @@ import (
 )
 
 type JoinInput struct {
-	IntendedRole string `json:"intended_role"`
-	Version      int    `json:"version"`
-	Message      string `json:"message"`
+	ConfirmConflict bool   `json:"confirm_conflict"`
+	IntendedRole    string `json:"intended_role"`
+	Version         int    `json:"version"`
+	Message         string `json:"message"`
 }
 
 func (s *Service) eligibility(tx *gorm.DB, r domain.Recruitment, user shared.ID) error {
@@ -130,6 +131,9 @@ func (c Commands) Join(user, id shared.ID, in JoinInput, direct bool) (domain.Ap
 	}
 	if in.Version != r.Version {
 		return a, shared.ErrVersion
+	}
+	if err := acknowledgeOverlap(tx, user, id, in.ConfirmConflict); err != nil {
+		return a, err
 	}
 	minimum := 1
 	if direct {
@@ -277,6 +281,15 @@ func (c Commands) DecideApplication(user, id shared.ID, action, reason string) (
 		if err := s.addMember(tx, r, a.UserID, shared.Now()); err != nil {
 			return a, err
 		}
+		conflicts, err := scheduleConflicts(tx, a.UserID, r.ID)
+		if err != nil {
+			return a, err
+		}
+		if len(conflicts) > 0 {
+			if err := s.Notification.Notify(tx, a.UserID, "SCHEDULE_CONFLICT", a.ID, r.ID); err != nil {
+				return a, err
+			}
+		}
 	default:
 		return a, shared.ErrInvalid
 	}
@@ -330,6 +343,9 @@ func (c Commands) Leave(actor, id, target shared.ID, reason string, removed bool
 }
 
 func (s *Service) endMembership(tx *gorm.DB, r domain.Recruitment, user shared.ID, removed bool, reason string) error {
+	if err := skipCalendarMail(tx.Where("user_id=? AND recruitment_id=?", user, r.ID)); err != nil {
+		return err
+	}
 	m, err := teamstore.CurrentMembership(tx, user, r.ID)
 	if err != nil {
 		return err

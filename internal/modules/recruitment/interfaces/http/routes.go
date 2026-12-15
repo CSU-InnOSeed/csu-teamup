@@ -15,6 +15,7 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service) {
 	registerInvitations(u, s)
 	registerWaitlist(u, s)
 	registerFollowing(u, s)
+	registerCalendar(u, s)
 	r.GET("/recruitments", func(c *gin.Context) {
 		p, ok := browse(c)
 		if ok {

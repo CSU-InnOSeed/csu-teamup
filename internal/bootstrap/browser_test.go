@@ -104,6 +104,18 @@ func TestBrowserAPI(t *testing.T) {
 	_ = output.Encode(map[string]bool{"ready": true})
 	scan := bufio.NewScanner(os.Stdin)
 	for scan.Scan() {
+		if strings.HasPrefix(scan.Text(), "calendar:") {
+			at, err := time.Parse(time.RFC3339Nano, strings.TrimPrefix(scan.Text(), "calendar:"))
+			if err == nil {
+				err = modules.Recruitment.MaintainCalendar(db, at)
+			}
+			if err != nil {
+				_ = output.Encode(map[string]string{"error": err.Error()})
+			} else {
+				_ = output.Encode(map[string]bool{"ok": true})
+			}
+			continue
+		}
 		switch scan.Text() {
 		case "mail-down", "mail-up":
 			mail.mu.Lock()
