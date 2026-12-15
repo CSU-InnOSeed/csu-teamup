@@ -748,7 +748,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	if err := db.Exec("UPDATE chat_conversations SET recruitment_id=1 WHERE id=?", conversationID).Error; err != nil {
 		t.Fatal(err)
 	}
-	checkChatTitle(originalTitle)
+	checkChatTitle("") // A revoked or missing recruitment must not expose its snapshot.
 	if err := db.Exec("UPDATE chat_conversations SET recruitment_id=? WHERE id=?", id, conversationID).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -824,6 +824,68 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	// PUBLIC recruitments can be messaged without campus verification.
 	check(hit("POST", student+"/recruitments/"+publicID+"/conversations", unverified, "", nil), 201)
 
+	t.Run("chat privacy and selected evidence", func(t *testing.T) {
+		peer := opened["initiated_by"].(string)
+		path := student + "/conversations/" + conversationID
+		block := student + "/me/blocked-users/"
+		body := map[string]any{"body": "请问几点集合？"}
+		for _, allow := range []bool{false, true} {
+			check(hit("PUT", student+"/me/chat-settings", owner, "", map[string]any{"allow_strangers": allow}), 204)
+			if v := object(hit("GET", student+"/me/chat-settings", owner, "", nil), 200); v["allow_strangers"] != allow {
+				t.Fatal(v)
+			}
+			if !allow {
+				check(hit("POST", path+"/messages", first, "", body), 403)
+				check(hit("POST", student+"/recruitments/"+id+"/conversations", first, "", nil), 403)
+			}
+		}
+		check(hit("PUT", path+"/mute", owner, "", map[string]any{"muted": true}), 204)
+		check(hit("POST", path+"/messages", first, "", body), 201)
+		if v := object(hit("GET", student+"/me/conversations/unread-count", owner, "", nil), 200); v["messages"] != float64(0) {
+			t.Fatal(v)
+		}
+		if v := object(hit("GET", path, owner, "", nil), 200); v["unread_count"] != float64(1) || v["muted"] != true {
+			t.Fatal(v)
+		}
+		check(hit("PUT", path+"/mute", owner, "", map[string]any{"muted": false}), 204)
+		check(hit("PUT", block+peer, owner, "", nil), 204)
+		check(hit("PUT", block+chatOwnerID, first, "", nil), 204)
+		check(hit("DELETE", block+chatOwnerID, first, "", nil), 204)
+		check(hit("POST", path+"/messages", first, "", body), 403)
+		check(hit("POST", path+"/messages", owner, "", body), 403)
+		check(hit("POST", student+"/recruitments/"+publicID+"/conversations", first, "", nil), 403)
+		if v := array(hit("GET", student+"/me/blocked-users", owner, "", nil), 200); len(v) != 1 || v[0]["id"] != peer {
+			t.Fatal(v)
+		}
+		input := map[string]any{"object_type": "CHAT", "object_id": conversationID, "reason": "HARASSMENT", "description": "仅选中此条消息作为举报材料。", "message_ids": []string{replyID}}
+		check(hit("POST", student+"/reports", owner, "", input), 422)
+		check(hit("POST", student+"/reports", second, "", input), 404)
+		input["message_ids"] = []string{firstMessageID}
+		r := object(hit("POST", student+"/reports", owner, "", input), 201)
+		if dup := object(hit("POST", student+"/reports", owner, "", input), 201); dup["id"] != r["id"] || dup["description"] != r["description"] {
+			t.Fatal(dup)
+		}
+		report := r["id"].(string)
+		check(hit("GET", student+"/me/reports/"+report, first, "", nil), 404)
+		path = admin + "/reports/" + report
+		evidence := array(hit("GET", path+"/evidence", ops, "", nil), 200)
+		if len(evidence) != 1 || evidence[0]["body"] != firstMessage["body"] || evidence[0]["sender_id"] != nil {
+			t.Fatal(evidence)
+		}
+		check(hit("POST", path+"/decision", ops, "", map[string]any{"status": "RESOLVED", "resolution": "已完成核查"}), 204)
+		if err := db.Exec("UPDATE reports SET decided_at=NOW()-interval '31 days' WHERE id=?", report).Error; err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := modules.Governance.PurgeExpired(db, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if v := array(hit("GET", path+"/evidence", ops, "", nil), 200); len(v) > 0 {
+			t.Fatal(v)
+		}
+		check(hit("DELETE", block+peer, owner, "", nil), 204)
+	})
 	// WebSocket: a short-lived ticket authenticates the handshake and new
 	// messages are pushed to connected participants.
 	chatServer := httptest.NewServer(router)

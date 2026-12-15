@@ -13,6 +13,8 @@ import (
 )
 
 type Service struct {
+	OnBlock       func(*gorm.DB, shared.ID, shared.ID) error
+	MayBlock      func(*gorm.DB, shared.ID, shared.ID) (bool, error)
 	DB            *gorm.DB
 	ID            func() shared.ID
 	Cipher        security.Cipher
@@ -53,6 +55,10 @@ type realtimeService interface {
 
 type ConversationView struct {
 	chatdomain.ChatConversation
+	Muted                 bool                  `json:"muted"`
+	CanSend               bool                  `json:"can_send"`
+	BlockedByMe           bool                  `json:"blocked_by_me"`
+	CanViewProfile        bool                  `json:"can_view_profile"`
 	Peer                  accountdomain.Profile `json:"peer"`
 	MyLastReadMessageID   shared.ID             `json:"my_last_read_message_id,string,omitempty"`
 	PeerLastReadMessageID shared.ID             `json:"peer_last_read_message_id,string,omitempty"`

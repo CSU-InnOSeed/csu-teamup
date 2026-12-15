@@ -65,6 +65,10 @@
 | GET `/me/applications` | 个人申请，支持 `status`，包含当前成员关系 |
 | GET `/notifications` / `/notifications/unread-count` | `filter=all\|unread\|pending`；待处理与已读独立 |
 | POST `/notifications/:id/read` / `/notifications/read-all` | 标记已读，204 |
+| GET / PUT `/me/chat-settings` | 陌生人私聊开关 `allow_strangers`，默认开启，关闭后同一招募的有效申请双方或当前同队成员可以沟通 |
+| GET `/me/blocked-users`，PUT / DELETE `/me/blocked-users/:id` | 本人黑名单、拉黑或解除。双向限制，仍保留历史与成员关系 |
+| PUT `/conversations/:id/mute` | `muted` 仅改变本人的汇总角标和未读邮件，不影响此会话内的未读数 |
+| POST `/reports` 的 `CHAT` 类型 | `object_id` 是会话编号，`message_ids` 选 1 至 10 条对方的消息。加密副本在结案 30 天后清理。后台 GET `/admin/api/v1/reports/:id/evidence` 要求 `report:manage` 并记录查阅审计 |
 | POST `/recruitments/:id/conversations` | 发起或复用与招募发起人的私聊；首次 201，已有 200 |
 | GET `/me/conversations` | 私聊会话列表，`limit/offset`，按最后活动倒序 |
 | GET `/me/conversations/unread-count` | 未读消息数和未读会话数 |

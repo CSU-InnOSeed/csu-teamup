@@ -14,6 +14,7 @@ import (
 )
 
 type Service struct {
+	Cipher       security.Cipher
 	Bindings     assetBindings
 	DB           *gorm.DB
 	ID           func() shared.ID

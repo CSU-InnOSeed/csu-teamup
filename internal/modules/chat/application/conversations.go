@@ -26,6 +26,9 @@ func (s *Service) Start(ctx context.Context, user, recruitment shared.ID) (Conve
 	var view ConversationView
 	created := false
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(storage.TeamWriteLock).Error; err != nil {
+			return err
+		}
 		if err := s.Account.RequireActive(tx, user); err != nil {
 			return err
 		}
@@ -36,9 +39,8 @@ func (s *Service) Start(ctx context.Context, user, recruitment shared.ID) (Conve
 		if r.OwnerID == user {
 			return shared.Problem(422, "cannot_message_self")
 		}
-		// Do not reveal that an account was disabled or removed.
-		if err := s.Account.RequireActive(tx, r.OwnerID); err != nil {
-			return shared.ErrMissing
+		if err := requireContact(tx, user, r.OwnerID, r.ID); err != nil {
+			return err
 		}
 		a, b := domain.NormalizePair(user, r.OwnerID)
 		var existing domain.ChatConversation
@@ -112,16 +114,13 @@ func (s *Service) Conversations(ctx context.Context, user shared.ID, limit, offs
 	}
 	items := make([]ConversationView, 0, len(rows))
 	for _, row := range rows {
-		if title, ok := titles[row.RecruitmentID]; ok {
-			row.RecruitmentTitle = title
-		}
-		peer := row.Peer(user)
-		profile, err := s.Account.Profile(db, peer)
+		row.RecruitmentTitle = titles[row.RecruitmentID]
+		item, err := s.decorate(db, user, ConversationView{ChatConversation: row.ChatConversation, Muted: row.Muted,
+			MyLastReadMessageID: row.MyLastRead, PeerLastReadMessageID: row.PeerLastRead, UnreadCount: unread[row.ID]})
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, ConversationView{ChatConversation: row.ChatConversation, Peer: profile,
-			MyLastReadMessageID: row.MyLastRead, PeerLastReadMessageID: row.PeerLastRead, UnreadCount: unread[row.ID]})
+		items = append(items, item)
 	}
 	return items, nil
 }
@@ -140,9 +139,7 @@ func (s *Service) Conversation(ctx context.Context, user, id shared.ID) (Convers
 	if err != nil {
 		return ConversationView{}, err
 	}
-	if title, ok := titles[c.RecruitmentID]; ok {
-		c.RecruitmentTitle = title
-	}
+	c.RecruitmentTitle = titles[c.RecruitmentID]
 	return s.view(db, c, user)
 }
 
@@ -150,10 +147,6 @@ func (s *Service) view(db *gorm.DB, c domain.ChatConversation, user shared.ID) (
 	peer := c.Peer(user)
 	if peer == 0 {
 		return ConversationView{}, shared.ErrMissing
-	}
-	profile, err := s.Account.Profile(db, peer)
-	if err != nil {
-		return ConversationView{}, err
 	}
 	mine, err := chatstore.Participant(db, c.ID, user)
 	if err != nil {
@@ -169,8 +162,8 @@ func (s *Service) view(db *gorm.DB, c domain.ChatConversation, user shared.ID) (
 		Count(&unread).Error; err != nil {
 		return ConversationView{}, err
 	}
-	return ConversationView{ChatConversation: c, Peer: profile, MyLastReadMessageID: mine.LastReadMessageID,
-		PeerLastReadMessageID: theirs.LastReadMessageID, UnreadCount: unread}, nil
+	return s.decorate(db, user, ConversationView{ChatConversation: c, Muted: mine.Muted, MyLastReadMessageID: mine.LastReadMessageID,
+		PeerLastReadMessageID: theirs.LastReadMessageID, UnreadCount: unread})
 }
 
 // Messages returns one page of history in ascending ID order. before moves

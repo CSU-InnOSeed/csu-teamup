@@ -13,6 +13,7 @@ import (
 // ConversationRow joins a conversation with both participants' read cursors.
 type ConversationRow struct {
 	domain.ChatConversation
+	Muted        bool
 	MyLastRead   shared.ID `gorm:"column:my_last_read"`
 	PeerLastRead shared.ID `gorm:"column:peer_last_read"`
 }
@@ -22,7 +23,7 @@ type ConversationRow struct {
 func ListConversations(db *gorm.DB, user shared.ID, limit, offset int) ([]ConversationRow, error) {
 	var rows []ConversationRow
 	err := db.Raw(`
-		SELECT c.*, mine.last_read_message_id AS my_last_read, peer.last_read_message_id AS peer_last_read
+		SELECT c.*, mine.muted, mine.last_read_message_id AS my_last_read, peer.last_read_message_id AS peer_last_read
 		FROM chat_conversations c
 		JOIN chat_participants mine ON mine.conversation_id = c.id AND mine.user_id = ?
 		JOIN chat_participants peer ON peer.conversation_id = c.id AND peer.user_id <> ?
@@ -137,6 +138,13 @@ func Unread(db *gorm.DB, user shared.ID) (int64, int64, error) {
 		SELECT COUNT(*) AS messages, COUNT(DISTINCT m.conversation_id) AS conversations
 		FROM chat_messages m
 		JOIN chat_participants p ON p.conversation_id = m.conversation_id AND p.user_id = ?
-		WHERE m.sender_id <> ? AND m.id > p.last_read_message_id`, user, user).Scan(&row).Error
+		WHERE NOT p.muted AND m.sender_id <> ? AND m.id > p.last_read_message_id`, user, user).Scan(&row).Error
 	return row.Messages, row.Conversations, err
+}
+
+// Blocked is symmetric. Call from the same transaction as an invitation or nudge.
+func Blocked(tx *gorm.DB, a, b shared.ID) (bool, error) {
+	var blocked bool
+	err := tx.Raw("SELECT EXISTS(SELECT 1 FROM chat_blocks WHERE (blocker_id,blocked_id) IN ((?,?),(?,?)))", a, b, b, a).Scan(&blocked).Error
+	return blocked, err
 }

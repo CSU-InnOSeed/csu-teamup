@@ -94,6 +94,10 @@ func (s *Service) Enqueue(tx *gorm.DB, n domain.Notification) error {
 }
 
 func (s *Service) ChatMail(tx *gorm.DB, user, conversation, recruitment, message shared.ID) error {
+	var muted bool
+	if err := tx.Raw("SELECT muted FROM chat_participants WHERE user_id=? AND conversation_id=?", user, conversation).Scan(&muted).Error; err != nil || muted {
+		return err
+	}
 	return s.Enqueue(tx, domain.Notification{ID: message, UserID: user, Type: "CHAT_UNREAD", Reference: conversation, RecruitmentID: recruitment})
 }
 
@@ -153,7 +157,8 @@ func (s *Service) current(tx *gorm.DB, j domain.MailTask, now time.Time) (string
 	case "CHAT_UNREAD":
 		start := now.In(shared.Shanghai())
 		day := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, shared.Shanghai())
-		err = tx.Raw(`SELECT count(*) FROM chat_participants p WHERE p.conversation_id=? AND p.user_id=?
+		err = tx.Raw(`SELECT count(*) FROM chat_participants p WHERE p.conversation_id=? AND p.user_id=? AND NOT p.muted
+  AND NOT EXISTS (SELECT 1 FROM chat_participants peer JOIN chat_blocks b ON (b.blocker_id,b.blocked_id) IN ((peer.user_id,p.user_id),(p.user_id,peer.user_id)) WHERE peer.conversation_id=p.conversation_id AND peer.user_id<>p.user_id)
   AND EXISTS (SELECT 1 FROM chat_messages m WHERE m.conversation_id=p.conversation_id AND m.sender_id<>p.user_id AND m.id>p.last_read_message_id AND m.created_at<=?)
   AND NOT EXISTS (SELECT 1 FROM mail_tasks t WHERE t.user_id=p.user_id AND t.reference=p.conversation_id AND t.kind='CHAT_UNREAD' AND t.status IN ('SENT','SENDING','UNCERTAIN') AND t.updated_at>=?)`, j.Reference, j.UserID, now.Add(-30*time.Minute), day).Scan(&count).Error
 		if err != nil || count == 0 {

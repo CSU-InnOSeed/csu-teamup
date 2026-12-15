@@ -10,6 +10,43 @@ import (
 )
 
 func RegisterStudent(u *gin.RouterGroup, s *app.Service) {
+	u.GET("/me/chat-settings", func(c *gin.Context) {
+		v, err := s.Preferences(transport.Context(c), transport.Actor(c))
+		transport.Reply(c, 200, v, err)
+	})
+	u.PUT("/me/chat-settings", func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			Allow *bool `json:"allow_strangers" binding:"required"`
+		}](c, false)
+		if ok {
+			if in.Allow == nil {
+				transport.Fail(c, shared.ErrInvalid)
+				return
+			}
+			transport.Done(c, s.SetPreferences(transport.Context(c), transport.Actor(c), *in.Allow))
+		}
+	})
+	u.GET("/me/blocked-users", func(c *gin.Context) {
+		v, err := s.BlockList(transport.Context(c), transport.Actor(c))
+		transport.Reply(c, 200, v, err)
+	})
+	for _, method := range []string{"PUT", "DELETE"} {
+		u.Handle(method, "/me/blocked-users/:id", transport.ParameterIDs("id"), func(c *gin.Context) {
+			transport.Done(c, s.Block(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), c.Request.Method == "PUT"))
+		})
+	}
+	u.PUT("/conversations/:id/mute", transport.ParameterIDs("id"), func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			Muted *bool `json:"muted"`
+		}](c, false)
+		if ok {
+			if in.Muted == nil {
+				transport.Fail(c, shared.ErrInvalid)
+				return
+			}
+			transport.Done(c, s.Mute(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), *in.Muted))
+		}
+	})
 	u.POST("/recruitments/:id/conversations", transport.ParameterIDs("id"), func(c *gin.Context) {
 		view, created, err := s.Start(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"))
 		if err != nil {

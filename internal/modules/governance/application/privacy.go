@@ -23,6 +23,15 @@ func (s *Service) HasOpenReports(tx *gorm.DB, id shared.ID) (bool, error) {
 }
 
 func (s *Service) PurgeExpired(tx *gorm.DB, at time.Time) error {
+	expired := tx.Model(&domain.Report{}).Select("id").Where("object_type='CHAT' AND decided_at<=?", at.AddDate(0, 0, -30))
+	for _, model := range []any{&domain.ChatEvidence{}, &domain.ChatReceipt{}} {
+		if err := tx.Where("report_id IN (?)", expired).Delete(model).Error; err != nil {
+			return err
+		}
+	}
+	if err := tx.Model(&domain.Report{}).Where("id IN (?) AND description<>''", expired).Update("description", "").Error; err != nil {
+		return err
+	}
 	if err := tx.Where("created_at<?", at.AddDate(0, 0, -90)).Delete(&domain.Event{}).Error; err != nil {
 		return err
 	}

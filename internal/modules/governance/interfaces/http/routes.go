@@ -165,6 +165,11 @@ func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Midd
 		v, err := s.ReportDetail(transport.Context(c), transport.IDParam(c, "id"))
 		transport.Reply(c, 200, v, err)
 	})
+	g.GET("/reports/:id/evidence", transport.ParameterIDs("id"), middleware.Permission("report:manage"), func(c *gin.Context) {
+		v, err := s.Evidence(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"))
+		c.Header("Cache-Control", "no-store")
+		transport.Reply(c, 200, v, err)
+	})
 	g.POST("/reports/:id/decision", transport.ParameterIDs("id"), middleware.Permission("report:manage"), func(c *gin.Context) {
 		in, ok := transport.Body[struct {
 			Status     string `json:"status"`

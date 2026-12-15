@@ -53,11 +53,23 @@ func (c ChatConversation) Participates(user shared.ID) bool {
 // from the cursor instead of a mutable counter so concurrent reads and sends
 // stay consistent.
 type ChatParticipant struct {
+	Muted             bool       `json:"muted" gorm:"not null;default:false"`
 	ConversationID    shared.ID  `json:"conversation_id,string" gorm:"primaryKey;autoIncrement:false"`
 	UserID            shared.ID  `json:"user_id,string" gorm:"primaryKey;autoIncrement:false;index"`
 	LastReadMessageID shared.ID  `json:"last_read_message_id,string,omitempty"`
 	LastReadAt        *time.Time `json:"last_read_at,omitempty"`
 	CreatedAt         time.Time  `json:"created_at"`
+}
+
+type ChatPreference struct {
+	UserID         shared.ID `json:"-" gorm:"primaryKey;autoIncrement:false"`
+	AllowStrangers bool      `json:"allow_strangers"`
+}
+
+type ChatBlock struct {
+	BlockerID shared.ID `gorm:"primaryKey;autoIncrement:false"`
+	BlockedID shared.ID `gorm:"primaryKey;autoIncrement:false;index"`
+	CreatedAt time.Time
 }
 
 // ChatMessage is an immutable text message. ClientID is supplied by the

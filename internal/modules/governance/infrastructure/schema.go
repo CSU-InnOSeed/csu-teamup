@@ -9,6 +9,10 @@ func Migrate(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.Report{}, &domain.Audit{}, &domain.Event{}, &domain.Policy{}, &domain.Appeal{})
 }
 
+func MigrateEvidence(tx *gorm.DB) error {
+	return tx.AutoMigrate(&domain.ChatEvidence{}, &domain.ChatReceipt{})
+}
+
 func MigrateFeedback(tx *gorm.DB) error {
 	if err := tx.AutoMigrate(&domain.Feedback{}); err != nil {
 		return err

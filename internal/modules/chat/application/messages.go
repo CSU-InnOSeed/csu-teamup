@@ -33,6 +33,9 @@ func (s *Service) Send(ctx context.Context, user, id shared.ID, in SendInput) (d
 	var recipients []shared.ID
 	created := false
 	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(storage.TeamWriteLock).Error; err != nil {
+			return err
+		}
 		var c domain.ChatConversation
 		if err := storage.Lock(tx, &c, id); err != nil {
 			return err
@@ -56,6 +59,9 @@ func (s *Service) Send(ctx context.Context, user, id shared.ID, in SendInput) (d
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
 			}
+		}
+		if err := requireContact(tx, user, c.Peer(user), c.RecruitmentID); err != nil {
+			return err
 		}
 		now := shared.Now()
 		next := domain.ChatMessage{ID: s.ID(), ConversationID: id, SenderID: user, ClientID: clientID,

@@ -9,6 +9,10 @@ func Migrate(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.ChatConversation{}, &domain.ChatParticipant{}, &domain.ChatMessage{})
 }
 
+func MigratePrivacy(tx *gorm.DB) error {
+	return tx.AutoMigrate(&domain.ChatParticipant{}, &domain.ChatPreference{}, &domain.ChatBlock{})
+}
+
 func AddConstraints(tx *gorm.DB) error {
 	for _, statement := range []string{
 		"CREATE INDEX chat_message_feed ON chat_messages(conversation_id,id)",

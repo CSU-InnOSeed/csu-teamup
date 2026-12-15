@@ -16,6 +16,7 @@ import (
 )
 
 type ReportInput struct {
+	Messages    []string  `json:"message_ids"`
 	Type        string    `json:"object_type"`
 	Object      shared.ID `json:"object_id,string"`
 	Context     shared.ID `json:"context_id,string"`
@@ -35,6 +36,8 @@ func (s *Service) Report(ctx context.Context, user shared.ID, in ReportInput) (d
 	}
 	db := s.DB.WithContext(ctx)
 	switch in.Type {
+	case "CHAT":
+		// Read actual message rows inside the write transaction.
 	case "RECRUITMENT":
 		if _, _, err := s.Recruitment.Readable(db, user, in.Object); err != nil {
 			return domain.Report{}, err
@@ -57,12 +60,31 @@ func (s *Service) Report(ctx context.Context, user shared.ID, in ReportInput) (d
 	}
 	var r domain.Report
 	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(storage.TeamWriteLock).Error; err != nil {
+			return err
+		}
 		status, err := s.Account.LockUserStatus(tx, user)
 		if err != nil {
 			return err
 		}
 		if status != "ACTIVE" {
 			return shared.ErrForbidden
+		}
+		var rows []domain.ChatEvidence
+		var key string
+		if in.Type == "CHAT" {
+			key = s.receipt(user, in)
+			var prev domain.ChatReceipt
+			if err = tx.Where("digest=?", key).Limit(1).Find(&prev).Error; err != nil {
+				return err
+			}
+			if prev.ReportID != 0 {
+				return tx.Take(&r, "id=? AND user_id=?", prev.ReportID, user).Error
+			}
+			rows, err = s.excerpts(tx, user, &in)
+			if err != nil {
+				return err
+			}
 		}
 		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&r, "user_id=? AND object_type=? AND object_id=? AND status IN ('OPEN','IN_REVIEW')", user, in.Type, in.Object).Error
 		if err == nil {
@@ -81,6 +103,9 @@ func (s *Service) Report(ctx context.Context, user shared.ID, in ReportInput) (d
 				return err
 			}
 			r.Description = combined
+			if err := storeEvidence(tx, r.ID, rows, key); err != nil {
+				return err
+			}
 			return tx.Model(&r).Update("description", combined).Error
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -98,6 +123,9 @@ func (s *Service) Report(ctx context.Context, user shared.ID, in ReportInput) (d
 		}
 		r = domain.Report{ID: s.ID(), UserID: user, ObjectType: in.Type, ObjectID: in.Object, ContextID: in.Context, Reason: in.Reason, Description: in.Description, Status: "OPEN"}
 		if err := tx.Create(&r).Error; err != nil {
+			return err
+		}
+		if err := storeEvidence(tx, r.ID, rows, key); err != nil {
 			return err
 		}
 		return s.Bindings.BindAssets(tx, user, r.ID, assetdomain.AssetReport, ids)
@@ -137,7 +165,11 @@ func (s *Service) ResolveReport(ctx context.Context, admin, id shared.ID, status
 		if status != "IN_REVIEW" {
 			updates["resolution"] = resolution
 			updates["decided_at"] = shared.Now()
-			if err := s.Bindings.ExtendAssets(tx, assetdomain.AssetReport, r.ID, shared.Now().AddDate(0, 0, 90)); err != nil {
+			days := 90
+			if r.ObjectType == "CHAT" {
+				days = 30
+			}
+			if err := s.Bindings.ExtendAssets(tx, assetdomain.AssetReport, r.ID, shared.Now().AddDate(0, 0, days)); err != nil {
 				return err
 			}
 			if err := s.Notification.Notify(tx, r.UserID, "REPORT_RESOLVED", r.ID, 0); err != nil {
