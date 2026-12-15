@@ -1,4 +1,6 @@
 listen: ":8080"
+# Student website used in notification links. Defaults to the first allowed origin.
+website: "http://localhost:5173"
 snowflake_node: 1
 origins:
   - "http://localhost:5173"

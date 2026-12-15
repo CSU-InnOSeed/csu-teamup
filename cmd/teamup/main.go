@@ -71,6 +71,10 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	deps := bootstrap.Dependencies{DB: db, Node: node, Secret: []byte(cfg.JWTSecret), DataKey: cfg.DataKey, SingleLogin: cfg.SingleLogin}
+	deps.Website = cfg.Website
+	if deps.Website == "" && len(cfg.Origins) > 0 {
+		deps.Website = cfg.Origins[0]
+	}
 	if *admin != "" {
 		fmt.Fprint(os.Stderr, "Initial administrator password(12-72 letters): ")
 		password, err := term.ReadPassword(int(os.Stdin.Fd()))

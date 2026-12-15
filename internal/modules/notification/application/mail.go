@@ -1,0 +1,262 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/textproto"
+	"strings"
+	"time"
+
+	"csu-teamup/internal/modules/notification/domain"
+	"csu-teamup/internal/shared"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+func (s *Service) Preferences(tx *gorm.DB, id shared.ID) (domain.Preferences, error) {
+	var p domain.Preferences
+	res := tx.Where("user_id=?", id).Limit(1).Find(&p)
+	if res.Error != nil {
+		return p, res.Error
+	}
+	if res.RowsAffected == 0 {
+		p = domain.Defaults()
+		p.UserID = id
+	}
+	return p, nil
+}
+
+func (s *Service) SetPreferences(ctx context.Context, user shared.ID, p domain.Preferences) error {
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	p.UserID = user
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&p).Error; err != nil {
+			return err
+		}
+		var kinds []string
+		if err := tx.Model(&domain.MailTask{}).Where("user_id=? AND status IN ('QUEUED','RETRY')", user).Distinct("kind").Pluck("kind", &kinds).Error; err != nil {
+			return err
+		}
+		for _, kind := range kinds {
+			if p.Enabled(kind) {
+				continue
+			}
+			if err := tx.Model(&domain.MailTask{}).Where("user_id=? AND kind=? AND status IN ('QUEUED','RETRY')", user, kind).Updates(map[string]any{"status": "SKIPPED", "reason": "unsubscribed"}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func address(tx *gorm.DB, user shared.ID) (string, error) {
+	var u struct{ Email *string }
+	err := tx.Table("users").Select("email").Where("id=? AND status='ACTIVE'", user).Limit(1).Find(&u).Error
+	if err != nil || u.Email == nil {
+		return "", err
+	}
+	return *u.Email, nil
+}
+
+// Enqueue runs in the caller's business transaction. Store IDs, never the message
+// body or the actual address. Each notification may produce at most one mail.
+func (s *Service) Enqueue(tx *gorm.DB, n domain.Notification) error {
+	if _, ok := templates[n.Type]; !ok {
+		return nil
+	}
+	p, err := s.Preferences(tx, n.UserID)
+	if err != nil || !p.Enabled(n.Type) {
+		return err
+	}
+	to, err := address(tx, n.UserID)
+	if err != nil || to == "" {
+		return err
+	}
+	now := shared.Now()
+	job := domain.MailTask{ID: s.ID(), UserID: n.UserID, Kind: n.Type, Reference: n.Reference, RecruitmentID: n.RecruitmentID,
+		Recipient: s.Cipher.Digest(to), EventKey: fmt.Sprintf("%d:%s:%d", n.UserID, n.Type, n.ID), Status: "QUEUED", DueAt: now, CreatedAt: now}
+	switch n.Type {
+	case "APPLICATION_PENDING", "APPLICATION_NUDGE":
+		job.GroupKey = fmt.Sprintf("pending:%d:%d:%s", n.UserID, n.RecruitmentID, job.Recipient)
+		job.DueAt = now.Add(15 * time.Minute)
+	case "CHAT_UNREAD":
+		job.GroupKey = fmt.Sprintf("chat:%d:%d:%s", n.UserID, n.Reference, job.Recipient)
+		job.DueAt = now.Add(30 * time.Minute)
+	case "ACTIVITY_RESCHEDULED", "RECRUITMENT_CANCEL":
+		if err = tx.Model(&domain.MailTask{}).Where("user_id=? AND recruitment_id=? AND kind='ACTIVITY_RESCHEDULED' AND status IN ('QUEUED','RETRY')", n.UserID, n.RecruitmentID).Updates(map[string]any{"status": "SKIPPED", "reason": "superseded"}).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&job).Error
+}
+
+func (s *Service) ChatMail(tx *gorm.DB, user, conversation, recruitment, message shared.ID) error {
+	return s.Enqueue(tx, domain.Notification{ID: message, UserID: user, Type: "CHAT_UNREAD", Reference: conversation, RecruitmentID: recruitment})
+}
+
+var templates = map[string]string{
+	"PASSWORD_RESET": "已通过绑定邮箱重设密码", "PASSWORD_CHANGED": "账号密码已修改",
+	"VERIFICATION_APPROVED": "校园认证已通过", "VERIFICATION_REJECTED": "校园认证需补充材料",
+	"APPLICATION_ACCEPTED": "加入申请已通过", "APPLICATION_REJECTED": "加入申请未通过",
+	"APPLICATION_INVALIDATED": "加入申请已失效", "JOINED": "你已成功加入队伍",
+	"INVITATION_JOINED": "你已接受邀请并加入队伍", "WAITLIST_JOINED": "候补成功，你已加入队伍",
+	"APPLICATION_PENDING": "有新的加入申请", "APPLICATION_NUDGE": "有申请等待处理", "CHAT_UNREAD": "你有未读私聊",
+	"ACTIVITY_RESCHEDULED": "活动时间已变更", "RECRUITMENT_CANCEL": "活动已取消",
+	"OCCURRENCE_CHANGED": "活动场次已改期", "OCCURRENCE_CANCELLED": "活动场次已取消",
+	"INVITATION_PENDING": "收到组队邀请", "WAITLIST_OFFER": "有候补名额等待确认",
+	"FAVORITE_DEADLINE": "收藏的招募即将截止", "FAVORITE_OPEN": "收藏的队伍又有名额了",
+	"FAVORITE_LOW": "收藏的队伍只剩一个名额", "SUBSCRIPTION_MATCH": "有符合你订阅条件的新招募",
+	"ACTIVITY_START": "活动即将开始",
+}
+
+func mailPath(j domain.MailTask) string {
+	team := "/recruitments/" + shared.Number(j.RecruitmentID)
+	switch j.Kind {
+	case "PASSWORD_RESET", "PASSWORD_CHANGED":
+		return "/me/help"
+	case "VERIFICATION_APPROVED", "VERIFICATION_REJECTED":
+		return "/me/verification"
+	case "APPLICATION_PENDING", "APPLICATION_NUDGE":
+		return team + "/applications?filter=PENDING"
+	case "APPLICATION_ACCEPTED", "APPLICATION_REJECTED", "APPLICATION_INVALIDATED":
+		return "/me/applications?focus=" + shared.Number(j.Reference)
+	case "CHAT_UNREAD":
+		return "/messages/" + shared.Number(j.Reference)
+	case "INVITATION_PENDING":
+		return "/me/invitations?focus=" + shared.Number(j.Reference)
+	case "WAITLIST_OFFER":
+		return "/me/applications?tab=waitlist"
+	case "ACTIVITY_START", "OCCURRENCE_CHANGED", "OCCURRENCE_CANCELLED":
+		return "/me/calendar?focus=" + shared.Number(j.Reference)
+	}
+	return team
+}
+
+func (s *Service) current(tx *gorm.DB, j domain.MailTask, now time.Time) (string, error) {
+	title := templates[j.Kind]
+	if title == "" {
+		return "", nil
+	}
+	var count int64
+	var err error
+	switch j.Kind {
+	case "APPLICATION_PENDING", "APPLICATION_NUDGE":
+		err = tx.Raw(`SELECT count(*) FROM applications a JOIN recruitments r ON r.id=a.recruitment_id
+   WHERE r.owner_id=? AND r.id=? AND a.status='PENDING' AND r.activity_status='ACTIVE' AND r.moderation_status='NORMAL' AND r.recruit_status <> 'CLOSED' AND r.deadline>?`, j.UserID, j.RecruitmentID, now).Scan(&count).Error
+		if err != nil || count == 0 {
+			return "", err
+		}
+		title = fmt.Sprintf("有 %d 条加入申请待处理", count)
+	case "CHAT_UNREAD":
+		start := now.In(shared.Shanghai())
+		day := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, shared.Shanghai())
+		err = tx.Raw(`SELECT count(*) FROM chat_participants p WHERE p.conversation_id=? AND p.user_id=?
+  AND EXISTS (SELECT 1 FROM chat_messages m WHERE m.conversation_id=p.conversation_id AND m.sender_id<>p.user_id AND m.id>p.last_read_message_id AND m.created_at<=?)
+  AND NOT EXISTS (SELECT 1 FROM mail_tasks t WHERE t.user_id=p.user_id AND t.reference=p.conversation_id AND t.kind='CHAT_UNREAD' AND t.status IN ('SENT','SENDING','UNCERTAIN') AND t.updated_at>=?)`, j.Reference, j.UserID, now.Add(-30*time.Minute), day).Scan(&count).Error
+		if err != nil || count == 0 {
+			return "", err
+		}
+	case "ACTIVITY_RESCHEDULED", "RECRUITMENT_CANCEL", "JOINED", "INVITATION_JOINED", "WAITLIST_JOINED", "APPLICATION_ACCEPTED":
+		state := "ACTIVE"
+		if j.Kind == "RECRUITMENT_CANCEL" {
+			state = "CANCELLED"
+		}
+		err = tx.Raw(`SELECT count(*) FROM memberships m JOIN recruitments r ON r.id=m.recruitment_id
+    WHERE r.id=? AND m.user_id=? AND m.left_at IS NULL AND r.activity_status=? AND r.moderation_status='NORMAL'`, j.RecruitmentID, j.UserID, state).Scan(&count).Error
+		if err != nil || count == 0 {
+			return "", err
+		}
+	}
+	if s.Eligible != nil {
+		ok, err := s.Eligible(tx, j, now)
+		if err != nil || !ok {
+			return "", err
+		}
+	}
+	return title, nil
+}
+
+// Claim before contacting SMTP. Stale claims are uncertain, never blindly retried.
+func (s *Service) Deliver(ctx context.Context, now time.Time) error {
+	if s.Mailer == nil {
+		return nil
+	}
+	db := s.DB.WithContext(ctx)
+	if err := db.Model(&domain.MailTask{}).Where("status='SENDING' AND updated_at<?", now.Add(-10*time.Minute)).Updates(map[string]any{"status": "UNCERTAIN", "reason": "interrupted"}).Error; err != nil {
+		return err
+	}
+	for range 100 {
+		var job domain.MailTask
+		var target, subject string
+		err := db.Transaction(func(tx *gorm.DB) error {
+			res := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Where("status IN ('QUEUED','RETRY') AND due_at<=?", now).Order("due_at,id").Limit(1).Find(&job)
+			if res.Error != nil || res.RowsAffected == 0 {
+				return res.Error
+			}
+			skip := func(reason string) error {
+				return tx.Model(&job).Updates(map[string]any{"status": "SKIPPED", "reason": reason}).Error
+			}
+			p, err := s.Preferences(tx, job.UserID)
+			if err != nil {
+				return err
+			}
+			if !p.Enabled(job.Kind) {
+				return skip("unsubscribed")
+			}
+			if next := p.Next(job.Kind, now); next.After(now) {
+				return tx.Model(&job).Update("due_at", next).Error
+			}
+			to, err := address(tx, job.UserID)
+			if err != nil {
+				return err
+			}
+			if to == "" || s.Cipher.Digest(to) != job.Recipient {
+				return skip("binding_changed")
+			}
+			title, err := s.current(tx, job, now)
+			if err != nil {
+				return err
+			}
+			if title == "" {
+				return skip("obsolete")
+			}
+			target, subject = to, title
+			return tx.Model(&job).Updates(map[string]any{"status": "SENDING", "attempts": job.Attempts + 1}).Error
+		})
+		if err != nil || job.ID == 0 {
+			return err
+		}
+		if target == "" {
+			continue
+		}
+		site := strings.TrimRight(s.Website, "/")
+		body := fmt.Sprintf("%s\n发生时间 %s（北京时间）\n\n前往麓伴查看 %s%s\n管理通知偏好 %s/me/settings\n", subject, job.CreatedAt.In(shared.Shanghai()).Format("2006-01-02 15:04"), site, mailPath(job), site)
+		sendErr := s.Mailer.SendNotice(ctx, target, "麓伴 · "+subject, body)
+		update := deliveryResult(sendErr, job.Attempts, now)
+		if err = db.Model(&job).Where("status='SENDING'").Updates(update).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func deliveryResult(err error, attempts int, now time.Time) map[string]any {
+	if err == nil {
+		return map[string]any{"status": "SENT", "reason": ""}
+	}
+	var smtpErr *textproto.Error
+	switch {
+	case errors.As(err, &smtpErr) && smtpErr.Code >= 500:
+		return map[string]any{"status": "FAILED", "reason": "rejected"}
+	case errors.Is(err, shared.ErrMailUncertain) && smtpErr == nil:
+		return map[string]any{"status": "UNCERTAIN", "reason": "unconfirmed"}
+	case attempts >= 4:
+		return map[string]any{"status": "FAILED", "reason": "retry_exhausted"}
+	default:
+		delays := []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
+		return map[string]any{"status": "RETRY", "reason": "temporary", "due_at": now.Add(delays[max(0, attempts-1)])}
+	}
+}

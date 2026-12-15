@@ -27,6 +27,7 @@ type Dependencies struct {
 	Secret      []byte
 	DataKey     []byte
 	SingleLogin bool
+	Website     string
 }
 
 type Modules struct {
@@ -48,7 +49,8 @@ func Assemble(d Dependencies) Modules {
 	bindings := assetstore.Bindings{}
 
 	accounts := &account.Service{Bindings: bindings, DB: d.DB, ID: nextID, Cipher: cipher, Redis: d.Redis, SMS: d.SMS, Mail: d.Mail, Secret: d.Secret, SingleLogin: d.SingleLogin}
-	notifications := &notification.Service{DB: d.DB, ID: nextID}
+	mailer, _ := d.Mail.(notification.Mailer)
+	notifications := &notification.Service{DB: d.DB, ID: nextID, Cipher: cipher, Website: d.Website, Mailer: mailer}
 	assets := &asset.Service{DB: d.DB, ID: nextID, Objects: d.Objects}
 	campuses := &campus.Service{Bindings: bindings, DB: d.DB, ID: nextID, Cipher: cipher, Limiter: limiter, Redis: d.Redis, Account: accounts, Notification: notifications}
 	govern := &governance.Service{Bindings: bindings, DB: d.DB, ID: nextID, Limiter: limiter, Account: accounts, Asset: assets, Campus: campuses, Notification: notifications}
@@ -56,6 +58,7 @@ func Assemble(d Dependencies) Modules {
 	hub := chatrealtime.NewHub()
 	chats := &chat.Service{DB: d.DB, ID: nextID, Cipher: cipher, Redis: d.Redis, Account: accounts, Recruitment: teams, Realtime: hub, Limit: limiter.Limit}
 
+	chats.Notifications = notifications
 	accounts.Asset, accounts.Notification = assets, notifications
 	accounts.Campus, accounts.Governance, accounts.Recruitment = campuses, govern, teams
 	accounts.Chat = chats

@@ -18,6 +18,9 @@ func (s *Service) notifyMembers(tx *gorm.DB, r domain.Recruitment, kind string, 
 		return err
 	}
 	for _, id := range members {
+		if id == r.OwnerID && (kind == "ACTIVITY_RESCHEDULED" || kind == "RECRUITMENT_CANCEL") {
+			continue
+		}
 		if err := s.Notification.Notify(tx, id, kind, ref, r.ID); err != nil {
 			return err
 		}

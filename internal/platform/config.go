@@ -13,6 +13,7 @@ type Config struct {
 	Listen         string      `yaml:"listen" validate:"required"`
 	Node           int64       `yaml:"snowflake_node" validate:"min=0,max=1023"`
 	Origins        []string    `yaml:"origins" validate:"dive,url"`
+	Website        string      `yaml:"website" validate:"omitempty,http_url"`
 	TrustedProxies []string    `yaml:"trusted_proxies"`
 	SingleLogin    bool        `yaml:"single_login"`
 	Trace          TraceConfig `yaml:"trace"`

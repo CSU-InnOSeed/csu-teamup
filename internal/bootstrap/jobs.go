@@ -43,6 +43,9 @@ func (s Modules) Maintain(ctx context.Context) error {
 	t := shared.Now()
 	db := s.Account.DB.WithContext(ctx)
 	var combined error
+	if err := s.Notification.Deliver(ctx, t); err != nil {
+		combined = errors.Join(combined, err)
+	}
 	if err := s.Campus.MaintainVerifications(db, t); err != nil {
 		combined = errors.Join(combined, err)
 	}

@@ -79,6 +79,11 @@ func (s *Service) Send(ctx context.Context, user, id shared.ID, in SendInput) (d
 		}).Error; err != nil {
 			return err
 		}
+		if s.Notifications != nil {
+			if err := s.Notifications.ChatMail(tx, c.Peer(user), id, c.RecruitmentID, message.ID); err != nil {
+				return err
+			}
+		}
 		if err := tx.Model(&domain.ChatParticipant{}).Where("conversation_id = ? AND user_id = ?", id, user).
 			Updates(map[string]any{"last_read_message_id": message.ID, "last_read_at": now}).Error; err != nil {
 			return err

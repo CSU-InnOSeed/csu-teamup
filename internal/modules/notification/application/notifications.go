@@ -25,5 +25,9 @@ func (s *Service) ReadNotifications(ctx context.Context, user, id shared.ID) err
 }
 
 func (s *Service) Notify(tx *gorm.DB, user shared.ID, kind string, ref, recruit shared.ID) error {
-	return tx.Create(&domain.Notification{ID: s.ID(), UserID: user, Type: kind, Reference: ref, RecruitmentID: recruit}).Error
+	notice := domain.Notification{ID: s.ID(), UserID: user, Type: kind, Reference: ref, RecruitmentID: recruit}
+	if err := tx.Create(&notice).Error; err != nil {
+		return err
+	}
+	return s.Enqueue(tx, notice)
 }

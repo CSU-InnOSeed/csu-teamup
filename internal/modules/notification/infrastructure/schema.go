@@ -9,6 +9,13 @@ func Migrate(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.Notification{})
 }
 
+func MigrateMail(tx *gorm.DB) error {
+	if err := tx.AutoMigrate(&domain.Preferences{}, &domain.MailTask{}); err != nil {
+		return err
+	}
+	return tx.Exec("CREATE UNIQUE INDEX IF NOT EXISTS mail_pending_group ON mail_tasks(group_key) WHERE group_key<>'' AND status='QUEUED'").Error
+}
+
 func AddConstraints(tx *gorm.DB) error {
 	for _, statement := range []string{
 		"CREATE INDEX notifications_feed ON notifications(user_id,id DESC)",

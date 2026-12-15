@@ -161,6 +161,9 @@ func (c Commands) Join(user, id shared.ID, in JoinInput, direct bool) (domain.Ap
 		if err := s.addMember(tx, r, user, t); err != nil {
 			return a, err
 		}
+		if err := s.Notification.Notify(tx, user, "JOINED", a.ID, id); err != nil {
+			return a, err
+		}
 		return a, s.Notification.Notify(tx, r.OwnerID, "DIRECT_JOIN", a.ID, id)
 	}
 	return a, s.Notification.Notify(tx, r.OwnerID, "APPLICATION_PENDING", a.ID, id)

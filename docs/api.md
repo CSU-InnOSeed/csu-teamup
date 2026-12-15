@@ -11,6 +11,12 @@
 - `POST /auth/password-change` 登录后传 `current_password, new_password`，成功 204。两种变更均执行 8–72 字节校验，所有学生端设备重新登录。
 - `POST /auth/logout-others` 登录后调用，返回与登录同格式的新会话，浏览器使用 Cookie 模式。仅当前设备继续使用，无需改密。
 
+### 通知偏好（PRD 04）
+
+`GET /me/notification-preferences` 返回本人的完整偏好。`PUT` 提交同结构，成功 204。默认开启 verification、results、schedule，其他业务项 applications、chat、invitations、offers、favorites、subscriptions、starts 默认关闭。quiet 控制业务邮件免打扰，from、until 为北京时间 HH:mm，允许跨午夜。
+
+配置 website 为学生站点绝对地址，未设置时采用首个 origins。验证码与改密回执独立于业务订阅。维护任务从 mail_tasks 领取到期的邮件，失败记录仅含原因类别。UNCERTAIN 表示邮件服务接收结果不明，需人工核实。log 模式只记录通知主题，SMTP 模式才实际发送。
+
 ### 学生端接口一览
 
 | 方法与相对路径 | 请求与用途 |

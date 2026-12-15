@@ -3,6 +3,8 @@ package infrastructure
 import (
 	"context"
 	"crypto/tls"
+	"csu-teamup/internal/shared"
+	"errors"
 	"fmt"
 	"log/slog"
 	"mime"
@@ -29,6 +31,15 @@ type SMTP struct {
 }
 
 func (s SMTP) Send(ctx context.Context, email, code, purpose, challenge string) (err error) {
+	subject := "麓伴验证码"
+	if purpose == "reset" {
+		subject = "麓伴 · 找回密码验证码"
+	}
+	body := fmt.Sprintf("你的麓伴验证码是 %s，5 分钟内有效。\n\n如果这不是你本人的操作，请忽略这封邮件。\n", code)
+	return s.SendNotice(ctx, email, subject, body)
+}
+
+func (s SMTP) SendNotice(ctx context.Context, email, subject, body string) (err error) {
 	ctx, span := otel.Tracer("teamup.providers").Start(ctx, "mail.send", trace.WithSpanKind(trace.SpanKindClient))
 	defer func() {
 		if err != nil {
@@ -94,22 +105,31 @@ func (s SMTP) Send(ctx context.Context, email, code, purpose, challenge string) 
 	if s.FromName != "" {
 		from.Name = s.FromName
 	}
-	subject := "麓伴验证码"
-	body := fmt.Sprintf("你的麓伴验证码是 %s，5 分钟内有效。\n\n如果这不是你本人的操作，请忽略这封邮件。\n", code)
 	if _, err = fmt.Fprintf(writer, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s",
 		from.String(), email, mime.QEncoding.Encode("UTF-8", subject), time.Now().Format(time.RFC1123Z), body); err != nil {
 		return err
 	}
 	if err = writer.Close(); err != nil {
-		return err
+		return errors.Join(shared.ErrMailUncertain, err)
 	}
-	return client.Quit()
+	// After DATA is accepted, a failed QUIT must not cause another delivery.
+	_ = client.Quit()
+	return nil
 }
 
 // LogMail writes verification codes to the application log. It is only meant
 // for local development where no real mailbox is available.
 type LogMail struct {
 	Log *slog.Logger
+}
+
+func (l LogMail) SendNotice(ctx context.Context, _, subject, _ string) error {
+	log := l.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	log.InfoContext(ctx, "local notification email", "subject", subject)
+	return nil
 }
 
 func (l LogMail) Send(ctx context.Context, email, code, purpose, challenge string) error {

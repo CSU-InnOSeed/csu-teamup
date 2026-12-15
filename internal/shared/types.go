@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"time"
@@ -21,15 +22,16 @@ func (e *Error) Error() string { return e.Code }
 func Problem(status int, code string) *Error { return &Error{Status: status, Code: code} }
 
 var (
-	ErrMissing     = Problem(404, "not_accessible")
-	ErrAuth        = Problem(401, "authentication_required")
-	ErrForbidden   = Problem(403, "forbidden")
-	ErrCampus      = Problem(403, "campus_verification_required")
-	ErrVersion     = Problem(409, "version_conflict")
-	ErrState       = Problem(409, "state_conflict")
-	ErrFull        = Problem(409, "recruitment_full")
-	ErrInvalid     = Problem(422, "invalid_fields")
-	ErrUnavailable = Problem(503, "dependency_unavailable")
+	ErrMailUncertain = errors.New("mail acceptance not confirmed")
+	ErrMissing       = Problem(404, "not_accessible")
+	ErrAuth          = Problem(401, "authentication_required")
+	ErrForbidden     = Problem(403, "forbidden")
+	ErrCampus        = Problem(403, "campus_verification_required")
+	ErrVersion       = Problem(409, "version_conflict")
+	ErrState         = Problem(409, "state_conflict")
+	ErrFull          = Problem(409, "recruitment_full")
+	ErrInvalid       = Problem(422, "invalid_fields")
+	ErrUnavailable   = Problem(503, "dependency_unavailable")
 )
 
 func Now() time.Time { return time.Now().UTC() }

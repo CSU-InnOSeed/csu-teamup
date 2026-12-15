@@ -37,8 +37,18 @@ import (
 var testConfig = flag.String("teamup.test-config", "", "YAML configuration for disposable integration services")
 
 type recordedMail struct {
-	mu     *sync.Mutex
-	proofs map[string]string
+	mu      *sync.Mutex
+	proofs  map[string]string
+	notices *[]string
+}
+
+func (m recordedMail) SendNotice(_ context.Context, _ string, subject, body string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.notices != nil {
+		*m.notices = append(*m.notices, subject+" "+body)
+	}
+	return nil
 }
 
 func (m recordedMail) Send(_ context.Context, _ string, code, _, challenge string) error {
@@ -63,6 +73,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	// Simulate the external HTTP dependencies, with real PostgreSQL and Redis.
 	var mu sync.Mutex
 	proofs := make(map[string]string)
+	var deliveries []string
 	files := make(map[string][]byte)
 	failDelete := false
 	providers := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +153,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	}
 	modules := bootstrap.Assemble(bootstrap.Dependencies{DB: db, Redis: cache, Node: node, Secret: bytes.Repeat([]byte{1}, 32), DataKey: bytes.Repeat([]byte{2}, 32),
 		SMS:  accountstore.SMS{URL: providers.URL + "/send", Token: "integration-only", Client: providers.Client()},
-		Mail: recordedMail{mu: &mu, proofs: proofs},
+		Mail: recordedMail{mu: &mu, proofs: proofs, notices: &deliveries}, Website: "https://example.org",
 		Objects: assetstore.S3{Endpoint: endpoint, Bucket: "private", Region: "us-east-1", PathStyle: true,
 			Credentials: aws.Credentials{AccessKeyID: "test", SecretAccessKey: "test"}, Client: providers.Client()}})
 	gin.SetMode(gin.TestMode)
@@ -296,6 +307,25 @@ func TestStudentAndAdminJourney(t *testing.T) {
 		notices := array(hit("GET", student+"/notifications", signIn("重设密码"), "", nil), 200)
 		if len(notices) != 2 || notices[0]["type"] != "PASSWORD_RESET" || notices[1]["type"] != "PASSWORD_CHANGED" {
 			t.Fatalf("missing change receipts: %v", notices)
+		}
+		current = signIn("重设密码")
+		prefsPath := student + "/me/notification-preferences"
+		prefs := object(hit("GET", prefsPath, current, "", nil), 200)
+		if prefs["results"] != true || prefs["chat"] != false {
+			t.Fatal("default preferences")
+		}
+		prefs["results"] = false
+		check(hit("PUT", prefsPath, current, "", prefs), 204)
+		if object(hit("GET", prefsPath, current, "", nil), 200)["results"] != false {
+			t.Fatal("preferences not saved")
+		}
+		for range 2 {
+			if err := modules.Notification.Deliver(ctx, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(deliveries) != 2 || !strings.Contains(deliveries[0], "https://example.org/me/help") || strings.Contains(deliveries[0], "after-change") {
+			t.Fatal("expected two independent password receipts")
 		}
 		if _, code = sendMailCode("absent@example.com", "reset"); code != "" {
 			t.Fatal("unknown account received a code")

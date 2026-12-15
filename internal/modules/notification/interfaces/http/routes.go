@@ -2,11 +2,22 @@ package http
 
 import (
 	app "csu-teamup/internal/modules/notification/application"
+	"csu-teamup/internal/modules/notification/domain"
 	transport "csu-teamup/internal/platform/http"
 	"github.com/gin-gonic/gin"
 )
 
 func RegisterStudent(u *gin.RouterGroup, s *app.Service) {
+	u.GET("/me/notification-preferences", func(c *gin.Context) {
+		v, err := s.Preferences(s.DB.WithContext(transport.Context(c)), transport.Actor(c))
+		transport.Reply(c, 200, v, err)
+	})
+	u.PUT("/me/notification-preferences", func(c *gin.Context) {
+		v, ok := transport.Body[domain.Preferences](c, false)
+		if ok {
+			transport.Done(c, s.SetPreferences(transport.Context(c), transport.Actor(c), v))
+		}
+	})
 	u.GET("/notifications", func(c *gin.Context) {
 		l, o := transport.Page(c)
 		v, err := s.Notifications(transport.Context(c), transport.Actor(c), c.Query("filter"), l, o)

@@ -13,14 +13,17 @@ import (
 )
 
 type Service struct {
-	DB          *gorm.DB
-	ID          func() shared.ID
-	Cipher      security.Cipher
-	Redis       KV
-	Account     accountService
-	Recruitment recruitmentService
-	Realtime    realtimeService
-	Limit       func(context.Context, string, time.Duration, int) error
+	DB            *gorm.DB
+	ID            func() shared.ID
+	Cipher        security.Cipher
+	Redis         KV
+	Account       accountService
+	Recruitment   recruitmentService
+	Realtime      realtimeService
+	Notifications interface {
+		ChatMail(*gorm.DB, shared.ID, shared.ID, shared.ID, shared.ID) error
+	}
+	Limit func(context.Context, string, time.Duration, int) error
 }
 
 type accountService interface {

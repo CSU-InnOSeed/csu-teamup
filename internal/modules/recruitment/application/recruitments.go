@@ -438,8 +438,9 @@ func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.R
 	if r.RecruitStatus == "CLOSED" && !next.Deadline.Equal(r.Deadline) {
 		return r, shared.ErrState
 	}
-	critical := !reflect.DeepEqual(r.StartAt, next.StartAt) || !reflect.DeepEqual(r.EndAt, next.EndAt) ||
-		r.TimeType != next.TimeType || r.TimeNote != next.TimeNote || r.Location != next.Location ||
+	rescheduled := !reflect.DeepEqual(r.StartAt, next.StartAt) || !reflect.DeepEqual(r.EndAt, next.EndAt) ||
+		r.TimeType != next.TimeType || r.TimeNote != next.TimeNote
+	critical := rescheduled || r.Location != next.Location ||
 		r.LocationType != next.LocationType || r.FeeType != next.FeeType || r.FeeNote != next.FeeNote ||
 		r.Requirements != next.Requirements || r.Capacity != next.Capacity
 	scopeChanged := r.Visibility != next.Visibility
@@ -469,7 +470,11 @@ func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.R
 		if err := s.invalidateApplications(tx, r.ID, "recruitment_changed", nil); err != nil {
 			return r, err
 		}
-		if err := s.notifyMembers(tx, r, "RECRUITMENT_CHANGED", r.ID); err != nil {
+		kind := "RECRUITMENT_CHANGED"
+		if rescheduled {
+			kind = "ACTIVITY_RESCHEDULED"
+		}
+		if err := s.notifyMembers(tx, r, kind, r.ID); err != nil {
 			return r, err
 		}
 	} else if scopeChanged {
