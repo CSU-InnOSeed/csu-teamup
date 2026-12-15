@@ -71,6 +71,9 @@ func (s *Service) hide(tx *gorm.DB, r domain.Recruitment, reason string) error {
 }
 
 func (s *Service) DetachUser(tx *gorm.DB, user shared.ID, removed bool, reason string) error {
+	if err := disableCard(tx, user); err != nil {
+		return err
+	}
 	var rs []domain.Recruitment
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "recruitments"}}).
 		Joins("JOIN memberships m ON m.recruitment_id=recruitments.id").
@@ -98,6 +101,9 @@ func (s *Service) DetachUser(tx *gorm.DB, user shared.ID, removed bool, reason s
 }
 
 func (s *Service) PauseOwned(tx *gorm.DB, user shared.ID) error {
+	if err := disableCard(tx, user); err != nil {
+		return err
+	}
 	if err := tx.Model(&domain.Recruitment{}).Where("owner_id=? AND activity_status='ACTIVE' AND recruit_status='OPEN'", user).
 		Updates(map[string]any{"recruit_status": "PAUSED", "version": gorm.Expr("version+1")}).Error; err != nil {
 		return err

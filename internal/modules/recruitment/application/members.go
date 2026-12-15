@@ -97,6 +97,11 @@ func (c Commands) Join(user, id shared.ID, in JoinInput, direct bool) (domain.Ap
 		err := tx.Where("recruitment_id=? AND user_id=? AND method='DIRECT' AND status='ACCEPTED'", id, user).Order("id DESC").Take(&a).Error
 		return a, storage.Missing(err)
 	}
+	if pending, err := pendingInvite(tx, id, user); err != nil {
+		return a, err
+	} else if pending != 0 {
+		return a, shared.Problem(409, "invitation_pending")
+	}
 	if !direct {
 		err := tx.Take(&a, "recruitment_id=? AND user_id=? AND status='PENDING'", id, user).Error
 		if err == nil {
@@ -176,6 +181,9 @@ func (c Commands) Join(user, id shared.ID, in JoinInput, direct bool) (domain.Ap
 }
 
 func (s *Service) addMember(tx *gorm.DB, r domain.Recruitment, user shared.ID, t time.Time) error {
+	if err := tx.Model(&domain.Invitation{}).Where("user_id=? AND recruitment_id=? AND status='PENDING' AND id IN (SELECT id FROM active_invitations)", user, r.ID).Updates(map[string]any{"status": "ACCEPTED", "decided_at": t}).Error; err != nil {
+		return err
+	}
 	if err := clearResume(tx, user, r.ID); err != nil {
 		return err
 	}

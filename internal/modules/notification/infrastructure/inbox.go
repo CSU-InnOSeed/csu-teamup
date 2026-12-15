@@ -16,6 +16,9 @@ const pendingActions = `
     WHERE a.id=notifications.reference AND a.status='PENDING' AND r.owner_id=notifications.user_id AND
           r.activity_status='ACTIVE' AND r.recruit_status<>'CLOSED' AND r.moderation_status='NORMAL' AND r.deadline > NOW()
  )) OR
+ (notifications.type='INVITATION_PENDING' AND EXISTS (
+    SELECT 1 FROM active_invitations i WHERE i.id=notifications.reference AND i.user_id=notifications.user_id
+ )) OR
  (notifications.type='TRANSFER_PENDING' AND EXISTS (
     SELECT 1 FROM transfers t JOIN recruitments r ON r.id=t.recruitment_id
     WHERE t.id=notifications.reference AND t.to_user=notifications.user_id AND t.status='PENDING' AND t.expires_at>NOW()

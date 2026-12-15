@@ -25,6 +25,9 @@ func (s *Service) MaintainRecruitments(db *gorm.DB, t time.Time) error {
 				return err
 			}
 		}
+		if err := expireInvites(tx, "id IN (SELECT i.id FROM invitations i WHERE i.status='PENDING' AND NOT EXISTS(SELECT 1 FROM active_invitations a WHERE a.id=i.id) ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED)"); err != nil {
+			return err
+		}
 		return tx.Exec(`UPDATE transfers SET status='INVALIDATED' WHERE id IN (
 			SELECT id FROM transfers WHERE status='PENDING' AND expires_at<=? ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED
 		)`, t).Error

@@ -114,6 +114,11 @@ func (a Middleware) Permission(name string) gin.HandlerFunc {
 }
 
 func Fail(c *gin.Context, err error) {
+	if errors.Is(c.Request.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
+		c.Set("error_code", "client_closed_request")
+		c.AbortWithStatus(499)
+		return
+	}
 	var e *shared.Error
 	switch {
 	case errors.As(err, &e):

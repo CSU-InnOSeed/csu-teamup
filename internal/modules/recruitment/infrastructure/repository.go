@@ -35,5 +35,8 @@ func AccountCounts(db *gorm.DB, user shared.ID) (domain.AccountCounts, error) {
 	if err := db.Model(&domain.Transfer{}).Where("to_user=? AND status='PENDING' AND expires_at>?", user, t).Count(&counts.PendingTransfers).Error; err != nil {
 		return counts, err
 	}
+	if err := db.Table("active_invitations").Where("user_id=?", user).Count(&counts.PendingInvitations).Error; err != nil {
+		return counts, err
+	}
 	return counts, nil
 }

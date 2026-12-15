@@ -59,6 +59,8 @@ func Assemble(d Dependencies) Modules {
 	chats := &chat.Service{DB: d.DB, ID: nextID, Cipher: cipher, Redis: d.Redis, Account: accounts, Recruitment: teams, Realtime: hub, Limit: limiter.Limit}
 
 	chats.Notifications = notifications
+	chats.MayBlock, chats.OnBlock = teams.MayBlock, teams.OnBlock
+	notifications.Eligible = teams.EligibleMail
 	govern.Cipher = cipher
 	accounts.Asset, accounts.Notification = assets, notifications
 	accounts.Campus, accounts.Governance, accounts.Recruitment = campuses, govern, teams

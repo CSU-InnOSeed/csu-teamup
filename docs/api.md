@@ -17,6 +17,12 @@
 
 配置 website 为学生站点绝对地址，未设置时采用首个 origins。验证码与改密回执独立于业务订阅。维护任务从 mail_tasks 领取到期的邮件，失败记录仅含原因类别。UNCERTAIN 表示邮件服务接收结果不明，需人工核实。log 模式只记录通知主题，SMTP 模式才实际发送。
 
+### 组队名片与邀请（PRD 06）
+
+- `GET /me/card` 读取名片，初始关闭且范围为 `SCHOOL`。`PUT /me/card` 携带 `version,action,scope,categories,project,role,skills,hours,goal,intro,college,grade`。`DRAFT` 私存，`PUBLISH` 开启 30 天，`UPDATE` 更新且不延期，`RENEW` 自操作日起续 30 天，`CLOSE` 关闭。跨校仅允许已选 `CITY` 的同城学生。
+- `GET /team-cards` 接受 `category,q,skill,role,college,grade,hours,limit,offset`。`GET /team-cards/:id`、`/avatar` 与 `/options` 每次核对当前认证、可见范围及双向屏蔽。选项中含 `application_id` 的招募需处理原申请。
+- `POST /recruitments/:id/invitations` 提交 `user_id,role,message,version`。普通邀请不占名额，到期取 48 小时和招募截止的较早者。`GET /me/invitations` 默认查询收到的邀请，可传 `sent=1`、`focus` 和分页。`POST /invitations/:id/{accept,decline,withdraw}` 返回最终状态。满员时返回 `FULL`，申请审核型接受成功直接写成员，拒绝后同队 7 天内不能重复邀请。
+
 ### 学生端接口一览
 
 | 方法与相对路径 | 请求与用途 |

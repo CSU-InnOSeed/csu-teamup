@@ -166,6 +166,9 @@ func (s *Service) ApplicantForChat(tx *gorm.DB, user, id shared.ID) (shared.ID, 
 }
 
 func (s *Service) transferApplications(tx *gorm.DB, id, owner shared.ID) error {
+	if err := expireInvites(tx, "recruitment_id=?", id); err != nil {
+		return err
+	}
 	var pendingIDs []shared.ID
 	q := tx.Model(&domain.Application{}).Where("recruitment_id=? AND status='PENDING'", id)
 	if err := q.Pluck("id", &pendingIDs).Error; err != nil {

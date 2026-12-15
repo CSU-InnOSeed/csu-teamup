@@ -8,6 +8,12 @@ import (
 )
 
 func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
+	if err := tx.Delete(&domain.TeamCard{}, "user_id=?", user).Error; err != nil {
+		return err
+	}
+	if err := tx.Model(&domain.Invitation{}).Where("owner_id=? OR user_id=?", user, user).Updates(map[string]any{"message": "", "role": ""}).Error; err != nil {
+		return err
+	}
 	if err := tx.Where("user_id=?", user).Delete(&domain.RecruitmentTemplate{}).Error; err != nil {
 		return err
 	}
@@ -48,7 +54,7 @@ func (s *Service) PurgeExpired(tx *gorm.DB, at time.Time) error {
 		if err := s.Asset.ReleaseRecruitmentAssets(tx, r.ID, at); err != nil {
 			return err
 		}
-		for _, model := range []any{&domain.Application{}, &domain.Membership{}, &domain.Transfer{}, &domain.Contact{}} {
+		for _, model := range []any{&domain.Invitation{}, &domain.Application{}, &domain.Membership{}, &domain.Transfer{}, &domain.Contact{}} {
 			if err := tx.Where("recruitment_id=?", r.ID).Delete(model).Error; err != nil {
 				return err
 			}

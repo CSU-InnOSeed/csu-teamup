@@ -1,7 +1,9 @@
 package application
 
 import (
+	"context"
 	accountdomain "csu-teamup/internal/modules/account/domain"
+	assetdomain "csu-teamup/internal/modules/asset/domain"
 	campusdomain "csu-teamup/internal/modules/campus/domain"
 	governancedomain "csu-teamup/internal/modules/governance/domain"
 	"csu-teamup/internal/platform/security"
@@ -51,5 +53,6 @@ type assetBindings interface {
 }
 
 type assetService interface {
+	FetchAsset(context.Context, assetdomain.Asset) (assetdomain.File, error)
 	ReleaseRecruitmentAssets(tx *gorm.DB, id shared.ID, at time.Time) error
 }

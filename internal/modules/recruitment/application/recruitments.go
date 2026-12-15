@@ -308,15 +308,16 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 }
 
 type Capabilities struct {
-	CanApply              bool   `json:"can_apply"`
-	CanJoin               bool   `json:"can_join"`
-	CanManage             bool   `json:"can_manage"`
-	CanEdit               bool   `json:"can_edit"`
-	CanDecideApplications bool   `json:"can_decide_applications"`
-	CanResume             bool   `json:"can_resume"`
-	CanViewContacts       bool   `json:"can_view_contacts"`
-	CanLeave              bool   `json:"can_leave"`
-	Reason                string `json:"reason,omitempty"`
+	InvitationID          shared.ID `json:"invitation_id,string,omitempty"`
+	CanApply              bool      `json:"can_apply"`
+	CanJoin               bool      `json:"can_join"`
+	CanManage             bool      `json:"can_manage"`
+	CanEdit               bool      `json:"can_edit"`
+	CanDecideApplications bool      `json:"can_decide_applications"`
+	CanResume             bool      `json:"can_resume"`
+	CanViewContacts       bool      `json:"can_view_contacts"`
+	CanLeave              bool      `json:"can_leave"`
+	Reason                string    `json:"reason,omitempty"`
 }
 
 type RecruitmentView struct {
@@ -366,6 +367,10 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 	}
 	manage := user != 0 && r.OwnerID == user
 	verifiedOwner := manage && i.Valid(t)
+	invite, err := pendingInvite(tx, r.ID, user)
+	if err != nil {
+		return RecruitmentView{}, err
+	}
 	c := Capabilities{CanManage: manage, CanEdit: verifiedOwner,
 		CanDecideApplications: verifiedOwner && r.RecruitStatus != "CLOSED" && t.Before(r.Deadline),
 		CanResume:             verifiedOwner && r.RecruitStatus == "PAUSED" && t.Before(r.Deadline),
@@ -379,6 +384,8 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 		c.Reason = "campus_verification_required"
 	case !scopeAllows(r, i, t):
 		c.Reason = "not_accessible"
+	case invite != 0:
+		c.InvitationID, c.Reason = invite, "invitation_pending"
 	case state != "OPEN":
 		c.Reason = state
 	default:
@@ -548,6 +555,9 @@ func (c Commands) StateRecruitment(user, id shared.ID, action string, version in
 }
 
 func (s *Service) invalidateApplications(tx *gorm.DB, id shared.ID, reason string, match func(domain.Application) (bool, error)) error {
+	if err := expireInvites(tx, "recruitment_id=?", id); err != nil {
+		return err
+	}
 	var rows []domain.Application
 	if err := tx.Where("recruitment_id=? AND status='PENDING'", id).Find(&rows).Error; err != nil {
 		return err
