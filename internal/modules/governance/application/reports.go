@@ -59,6 +59,7 @@ func (s *Service) Report(ctx context.Context, user shared.ID, in ReportInput) (d
 		return domain.Report{}, shared.ErrInvalid
 	}
 	var r domain.Report
+	chatAttempt, merged := false, false
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(storage.TeamWriteLock).Error; err != nil {
 			return err
@@ -85,6 +86,7 @@ func (s *Service) Report(ctx context.Context, user shared.ID, in ReportInput) (d
 			if err != nil {
 				return err
 			}
+			chatAttempt = true
 		}
 		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&r, "user_id=? AND object_type=? AND object_id=? AND status IN ('OPEN','IN_REVIEW')", user, in.Type, in.Object).Error
 		if err == nil {
@@ -103,6 +105,7 @@ func (s *Service) Report(ctx context.Context, user shared.ID, in ReportInput) (d
 				return err
 			}
 			r.Description = combined
+			merged = true
 			if err := storeEvidence(tx, r.ID, rows, key); err != nil {
 				return err
 			}
@@ -130,6 +133,17 @@ func (s *Service) Report(ctx context.Context, user shared.ID, in ReportInput) (d
 		}
 		return s.Bindings.BindAssets(tx, user, r.ID, assetdomain.AssetReport, ids)
 	})
+	if chatAttempt {
+		// Do not retain an excerpt, a report reference or the reporter's identity here.
+		result := "CREATED"
+		if err != nil {
+			result = "FAILED"
+		}
+		if err == nil && merged {
+			result = "MERGED"
+		}
+		_ = storage.Observe(db, 0, "chat_report", 0, result)
+	}
 	return r, err
 }
 

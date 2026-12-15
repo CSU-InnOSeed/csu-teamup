@@ -105,6 +105,10 @@ func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Midd
 		v, err := s.Stats(transport.Context(c))
 		transport.Reply(c, 200, v, err)
 	})
+	g.GET("/stats/weekly", middleware.Permission("overview:read"), func(c *gin.Context) {
+		v, err := s.Weekly(transport.Context(c), c.Query("date"))
+		transport.Reply(c, 200, v, err)
+	})
 	g.GET("/audit", middleware.Permission("audit:read"), func(c *gin.Context) {
 		l, o := transport.Page(c)
 		v, err := s.AuditLog(transport.Context(c), transport.IDQuery(c, "actor_id"), transport.IDQuery(c, "object_id"), c.Query("action"), l, o)

@@ -257,6 +257,9 @@ func (c Commands) DecideWait(user, id shared.ID, action string, in WaitDecision)
 		return w, err
 	}
 	if w.Status == "ACCEPTED" {
+		if err := filledByWaiter(tx, r.ID, t); err != nil {
+			return w, err
+		}
 		if err := s.addMember(tx, r, user, t); err != nil {
 			return w, err
 		}

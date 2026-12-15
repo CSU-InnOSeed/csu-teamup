@@ -23,6 +23,9 @@ func (s *Service) HasOpenReports(tx *gorm.DB, id shared.ID) (bool, error) {
 }
 
 func (s *Service) PurgeExpired(tx *gorm.DB, at time.Time) error {
+	if err := tx.Exec("DELETE FROM wait_vacancies WHERE closed_at IS NOT NULL AND created_at<?", at.AddDate(0, 0, -90)).Error; err != nil {
+		return err
+	}
 	expired := tx.Model(&domain.Report{}).Select("id").Where("object_type='CHAT' AND decided_at<=?", at.AddDate(0, 0, -30))
 	for _, model := range []any{&domain.ChatEvidence{}, &domain.ChatReceipt{}} {
 		if err := tx.Where("report_id IN (?)", expired).Delete(model).Error; err != nil {

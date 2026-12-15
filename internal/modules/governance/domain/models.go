@@ -43,6 +43,7 @@ type Audit struct {
 }
 
 type Event struct {
+	Elapsed   *int      `gorm:"column:elapsed_seconds" json:"-"`
 	ID        string    `json:"id" gorm:"primaryKey"`
 	UserID    shared.ID `json:"-"`
 	Type      string    `json:"type"`

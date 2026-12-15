@@ -72,7 +72,7 @@ func TestBrowserAPI(t *testing.T) {
 	if err = cache.Ping(ctx); err != nil {
 		t.Fatal(err)
 	}
-	kv := &browserCache{redis: cache, prefix: name + ":"}
+	kv := &testCache{redis: cache, prefix: name + ":"}
 	defer kv.close(ctx)
 	node, err := snowflake.NewNode(12)
 	if err != nil {
@@ -190,34 +190,34 @@ func (m *testMailbox) SendNotice(_ context.Context, to, subject, body string) er
 }
 
 // Isolate even rate limits and tickets. Cleanup only ever touches keys
-// written with this fixture's random database name.
-type browserCache struct {
+// written with this fixture's unique prefix.
+type testCache struct {
 	redis  *platform.Redis
 	prefix string
 	keys   sync.Map
 }
 
-func (c *browserCache) key(k string) string { key := c.prefix + k; c.keys.Store(key, true); return key }
-func (c *browserCache) Eval(ctx context.Context, source string, keys, args []string) (int64, error) {
+func (c *testCache) key(k string) string { key := c.prefix + k; c.keys.Store(key, true); return key }
+func (c *testCache) Eval(ctx context.Context, source string, keys, args []string) (int64, error) {
 	scoped := make([]string, len(keys))
 	for i, k := range keys {
 		scoped[i] = c.key(k)
 	}
 	return c.redis.Eval(ctx, source, scoped, args)
 }
-func (c *browserCache) Set(ctx context.Context, key, val string, ttl int64) error {
+func (c *testCache) Set(ctx context.Context, key, val string, ttl int64) error {
 	return c.redis.Set(ctx, c.key(key), val, ttl)
 }
-func (c *browserCache) Get(ctx context.Context, key string) (string, error) {
+func (c *testCache) Get(ctx context.Context, key string) (string, error) {
 	return c.redis.Get(ctx, c.key(key))
 }
-func (c *browserCache) Take(ctx context.Context, key string) (string, error) {
+func (c *testCache) Take(ctx context.Context, key string) (string, error) {
 	return c.redis.Take(ctx, c.key(key))
 }
-func (c *browserCache) Delete(ctx context.Context, key string) error {
+func (c *testCache) Delete(ctx context.Context, key string) error {
 	return c.redis.Delete(ctx, c.key(key))
 }
-func (c *browserCache) close(ctx context.Context) {
+func (c *testCache) close(ctx context.Context) {
 	c.keys.Range(func(key, _ any) bool { _ = c.redis.Delete(ctx, key.(string)); return true })
 }
 

@@ -122,13 +122,13 @@
 | GET `/me/feedback`、`/me/feedback/:id` | 仅本人可查。列表按新到旧分页，可按 `status=OPEN` 或 `RESOLVED` 筛选。详情含有效的 `asset_ids`，已回复时提供 `resolution` 和 `decided_at`。图片通过 `/assets/:id/content` 读取。 |
 | POST `/appeals` / GET `/me/appeals` | `object_type=RECRUITMENT\|VERIFICATION\|PHONE_CHANGE, object_id, message`；查看本人申诉 |
 | POST `/auth/account-appeals`、`/auth/account-appeals/:id/status` | 禁用账号用 `appeal` 用途的邮箱或手机号证明提交和查看自己的申诉；创建时须传 `message`，每次请求消费一份证明 |
-| POST `/events/batch` | `events` 最多 20 条，每条为 `id`（UUID）、`type`、`reference_id`、`channel?`。支持 discovery_view、recruitment_view、notification_opened、contact_opened、contact_copied |
+| POST `/events/batch` | `events` 最多 20 条，每条为 `id`（UUID）、`type`、`reference_id`、`channel?`。支持 discovery_view、recruitment_view、notification_opened、contact_opened、contact_copied、subscription_view、subscription_saved、editor_published、editor_cancelled。后两种需要 elapsed_seconds |
 
 加入、审批、转让等写操作支持 `Idempotency-Key`。相同操作、对象、用户和键若对应不同请求体会返回 409。响应超时后以原请求体和原键重试，也可先查我的申请或成员状态。
 
 ### 私聊与 WebSocket
 
-只有能读取该招募的学生可以对其发起人与自己的一对一会话；发起人不能给自己发起会话，非参与者读取会话或消息返回 404。会话按 `recruitment_id + 双方账号` 唯一，重复发起复用已有会话。会话建立后即使招募关闭、结束或下架，双方仍可查看历史和发送消息；新会话仍要求当前可读。发起人的账号被禁用或注销时统一返回 404。
+从招募详情发起私聊要求可读，不能给自己发起会话。队长也可从有效申请进入与该申请人的会话。会话按 `recruitment_id + 双方账号` 唯一。非参与人无法读取历史，转让队伍不会转交私聊。每次发送都会重新检查账号、拉黑和陌生人设置。收到 `403 chat_unavailable` 应停止重试，解除限制后只能发送新消息。
 
 消息正文 1–2000 字符。`client_id` 由客户端生成（建议 UUID），同一发送者在同一会话内重复提交相同 `client_id` 只落一条，用于网络超时后的安全重试。`GET /conversations/:id/messages` 默认返回最新 30 条，`before_id` 取更早一页，`after_id` 取指定 ID 之后的新消息，两者不能同时传；返回 `{"items":[...],"has_more":bool}`，消息按 ID 升序。发送成功会推进发送者自己的已读游标；未读数由收件人自己的已读游标实时计算。
 
@@ -173,6 +173,7 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | POST `/auth/login` | `username, password`，进入独立身份域 |
 | POST `/auth/password`、`/auth/refresh`、`/auth/logout` | 修改密码传 `current_password, new_password`；刷新传 `refresh_token` |
 | GET `/overview`、`/stats` | 工作概览和基础业务指标，`/overview` 的 `open_feedback` 为待处理反馈数 |
+| GET `/stats/weekly?date=YYYY-MM-DD` | `overview:read`，返回日期所在周的聚合统计，省略日期取本周。详见[组队周报](#组队周报) |
 | GET `/verification-requests` | `VERIFIER`，审核队列，默认待审。列表每行和审核详情顶层返回 `applicant_nickname`、`school_name`、`campus_name`，列表不返回证件姓名和学号 |
 | GET `/verification-requests/:id`、`/verification-requests/:id/assets/:asset_id` | `VERIFIER`，详情及带水印的材料读取 |
 | POST `/verification-requests/:id/{approve,reject}` | `VERIFIER`，审核传 `version, reason?, valid_until?`；退回必填原因 |
@@ -198,3 +199,24 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | GET `/admins/:id/roles`、PUT/DELETE `/admins/:id/roles/:role` | `SYSTEM`，查看权限定义、授予或撤销角色 |
 
 站内通知和业务在同一 PostgreSQL 事务落库，前端轮询即可读取。私聊消息同样先写 PostgreSQL，WebSocket 只推送增量。Redis 只缓存公共分类字典、限流窗口和短时私聊 ticket，队伍访问、联系人读取和校园认证资格始终查询业务库。
+
+### 组队周报
+
+工作概览读取 `GET /admin/api/v1/stats/weekly`，按北京时间取周一零点至下周一零点的半开区间。`date` 取这一周中的任一天，省略时取本周。未来日期、无效日期以及周一起点距当前超过 90 天的请求返回 422。`from` 和 `through` 为展示用的周一和周日，`today` 为北京时间今天。每次读取在同一个只读事务快照中进行。
+
+| 字段 | 样本及口径 |
+| --- | --- |
+| `recovery` | 找回验证码邮件获接收的独立学生中，30 分钟内重置并登录的学生。排除标记 `is_test` 的账号 |
+| `applications` | 提交满 24 小时的审核型申请中，24 小时内批准或拒绝的数量。另列所有已决申请的中位数和 P90、撤回、失效及待审数 |
+| `resumes` | 认证通过时还有有效意向的独立学生中，24 小时内再次打开对应招募的人数。已结束、不可见按目标计数 |
+| `deliveries`、`skips` | 按任务创建时间和事件类型汇总，失败率分母为尝试过的任务。即时 P95 排除合并和免打扰延迟。按原因列跳过数，投递历史仅保留近 30 天 |
+| `reports` | 有效私聊举报中创建或归并工单的次数，幂等重放不增加样本。处理时间另按本周结案统计 |
+| `invitations` | 按发出时间统计普通邀请及有效期内应邀入队数，另列拒绝、撤回、到期和满员 |
+| `with_results`、`empty`、`matches` | 按登录学生去重，前两项区分看到入口时是否有结果。后者在通知后 7 天内核对查看与报名先后顺序 |
+| `direct`、`approval` | 按同一队伍实际空位计数，依次邀约多人仍算一个空位，待补齐到确认按秒统计 |
+| `attendance` | 按场次开始时的成员区间和有效场次版本，统计已确认或请假的人次，不含平台外人数 |
+| `publishing` | 每种编辑入口及分类的样本数和编辑耗时中位数。取消、草稿恢复分别列示，同一次发布的重复上报去重 |
+
+比率指标返回 `sample` 与 `success`，分母为零时页面显示「无样本」。耗时为秒，缺少分位值表示没有符合条件的样本。回访、新申请、邀请和订阅等观察期未结束时，数据还会变化。周报不返回姓名、邮箱、证据正文、私聊、招募详情或学生编号。
+
+`POST /api/v1/events/batch` 的学生端新增事件只允许以下组合。订阅入口的 `channel` 为 `EMPTY` 或 `RESULTS`，`subscription_view` 引用为零，`subscription_saved` 引用本人的订阅。`editor_published` 引用 10 分钟内由本人发布的招募，`editor_cancelled` 引用为零。编辑入口为 `BLANK`、`HISTORY`、`TEMPLATE`、`DRAFT` 或 `EXAMPLE`，`elapsed_seconds` 为 0 至 604800 的整数。找回、认证意向和举报观察由后端记录。

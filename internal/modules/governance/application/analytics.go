@@ -18,6 +18,7 @@ import (
 )
 
 type EventInput struct {
+	Elapsed   *int      `json:"elapsed_seconds,omitempty"`
 	ID        string    `json:"id"`
 	Type      string    `json:"type"`
 	Reference shared.ID `json:"reference_id,string"`
@@ -33,23 +34,57 @@ func (s *Service) Events(ctx context.Context, user shared.ID, events []EventInpu
 		if len(e.ID) != 36 || strings.IndexFunc(e.ID, func(r rune) bool { return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r == '-') }) >= 0 {
 			return shared.ErrInvalid
 		}
+		if e.Elapsed != nil && e.Type != "editor_published" && e.Type != "editor_cancelled" {
+			return shared.ErrInvalid
+		}
 		switch e.Type {
+		case "subscription_view", "subscription_saved":
+			if !shared.OneOf(e.Channel, "EMPTY", "RESULTS") {
+				return shared.ErrInvalid
+			}
+		case "editor_published", "editor_cancelled":
+			if !shared.OneOf(e.Channel, "HISTORY", "TEMPLATE", "BLANK", "DRAFT", "EXAMPLE") || e.Elapsed == nil || *e.Elapsed < 0 || *e.Elapsed > 604800 {
+				return shared.ErrInvalid
+			}
 		case "discovery_view", "recruitment_view", "notification_opened":
 			if e.Channel != "" {
 				return shared.ErrInvalid
 			}
 		case "contact_opened", "contact_copied":
+			if e.Type == "contact_opened" && e.Channel == "" {
+				break
+			}
 			if !shared.OneOf(e.Channel, "WECHAT", "QQ", "QQ_GROUP", "WECHAT_QR", "QQ_QR") {
 				return shared.ErrInvalid
 			}
 		default:
 			return shared.ErrInvalid
 		}
-		rows = append(rows, domain.Event{ID: e.ID, UserID: user, Type: e.Type, Reference: e.Reference, Channel: e.Channel})
+		rows = append(rows, domain.Event{ID: e.ID, UserID: user, Type: e.Type, Reference: e.Reference, Channel: e.Channel, Elapsed: e.Elapsed})
 	}
 	db := s.DB.WithContext(ctx)
 	for _, e := range rows {
 		switch e.Type {
+		case "subscription_view", "editor_cancelled":
+			if user == 0 || e.Reference != 0 {
+				return shared.ErrInvalid
+			}
+		case "editor_published":
+			var ok bool
+			if err := db.Raw("SELECT EXISTS(SELECT 1 FROM recruitments WHERE id=? AND publisher_id=? AND created_at>now()-interval '10 minutes')", e.Reference, user).Scan(&ok).Error; err != nil {
+				return err
+			}
+			if user == 0 || !ok {
+				return shared.ErrInvalid
+			}
+		case "subscription_saved":
+			var ok bool
+			if err := db.Raw("SELECT EXISTS(SELECT 1 FROM subscriptions WHERE id=? AND user_id=?)", e.Reference, user).Scan(&ok).Error; err != nil {
+				return err
+			}
+			if user == 0 || !ok {
+				return shared.ErrInvalid
+			}
 		case "discovery_view":
 			if e.Reference != 0 {
 				return shared.ErrInvalid

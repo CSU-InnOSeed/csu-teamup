@@ -578,6 +578,12 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Tokens, error) {
 	}
 	t, err := s.newTokens(ctx, domain.Principal{ID: u.ID, Realm: "student", Family: rand.Text(), Version: u.AuthVersion}, shared.Now().Add(30*24*time.Hour), "")
 	t.ReturnTo = in.ReturnTo
+	if err == nil {
+		// Only record logins related to recent resets. Routine logins are excluded.
+		_ = db.Exec(`INSERT INTO events(id,user_id,type,reference,channel,created_at)
+ SELECT gen_random_uuid()::text, ?, 'reset_login', 0, '', now()
+ WHERE EXISTS(SELECT 1 FROM notifications WHERE user_id=? AND type='PASSWORD_RESET' AND created_at>=now()-interval '30 minutes')`, u.ID, u.ID).Error
+	}
 	return t, err
 }
 

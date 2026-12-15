@@ -42,6 +42,7 @@ type notificationService interface {
 }
 
 type recruitmentService interface {
+	RecordResumeTargets(tx *gorm.DB, user shared.ID) error
 	EnsureNoActiveOwnership(tx *gorm.DB, user shared.ID) error
 	PauseOwned(tx *gorm.DB, user shared.ID) error
 }

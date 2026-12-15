@@ -235,6 +235,11 @@ func (s *Service) DecideVerification(ctx context.Context, actor, id shared.ID, a
 		if action == "WITHDRAWN" {
 			return nil
 		}
+		if action == "APPROVED" {
+			if err := s.Recruitment.RecordResumeTargets(tx, v.UserID); err != nil {
+				return err
+			}
+		}
 		if err := s.Governance.Audit(tx, actor, "verification_"+action, v.ID, d.Reason); err != nil {
 			return err
 		}

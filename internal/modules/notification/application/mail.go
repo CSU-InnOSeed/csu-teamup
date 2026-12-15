@@ -141,7 +141,34 @@ func mailPath(j domain.MailTask) string {
 	return team
 }
 
-func (s *Service) current(tx *gorm.DB, j domain.MailTask, now time.Time) (string, error) {
+// A queued digest is anchored to the first notice. Its application might be
+// withdrawn before delivery, so use another live notice in the same group as
+// the link target. Older unrelated applications count towards the workload,
+// but they cannot revive a withdrawn or blocked nudge.
+func pendingDigest(tx *gorm.DB, j *domain.MailTask, now time.Time) (string, error) {
+	var digest struct {
+		Total int64
+		Focus shared.ID
+	}
+	err := tx.Raw(`WITH pending AS (
+ SELECT a.id, a.user_id FROM applications a JOIN recruitments r ON r.id=a.recruitment_id
+ WHERE r.owner_id=? AND r.id=? AND a.status='PENDING' AND r.activity_status='ACTIVE'
+ AND r.moderation_status='NORMAL' AND r.recruit_status<>'CLOSED' AND r.deadline>?)
+ SELECT (SELECT count(*) FROM pending) AS total, n.reference AS focus
+ FROM notifications n JOIN pending p ON p.id=n.reference
+ WHERE n.user_id=? AND n.recruitment_id=? AND (n.created_at>=? OR (n.reference=? AND n.type=?))
+ AND (n.type='APPLICATION_PENDING' OR (n.type='APPLICATION_NUDGE' AND NOT EXISTS(
+   SELECT 1 FROM chat_blocks b WHERE (b.blocker_id,b.blocked_id) IN ((p.user_id,n.user_id),(n.user_id,p.user_id)))))
+ ORDER BY n.created_at,n.id LIMIT 1`, j.UserID, j.RecruitmentID, now,
+		j.UserID, j.RecruitmentID, j.CreatedAt, j.Reference, j.Kind).Scan(&digest).Error
+	if err != nil || digest.Focus == 0 {
+		return "", err
+	}
+	j.Reference = digest.Focus
+	return fmt.Sprintf("有 %d 条加入申请待处理", digest.Total), nil
+}
+
+func (s *Service) current(tx *gorm.DB, j *domain.MailTask, now time.Time) (string, error) {
 	title := templates[j.Kind]
 	if title == "" {
 		return "", nil
@@ -150,20 +177,7 @@ func (s *Service) current(tx *gorm.DB, j domain.MailTask, now time.Time) (string
 	var err error
 	switch j.Kind {
 	case "APPLICATION_PENDING", "APPLICATION_NUDGE":
-		if j.Kind == "APPLICATION_NUDGE" {
-			var relevant bool
-			err = tx.Raw(`SELECT EXISTS(SELECT 1 FROM applications a WHERE a.id=? AND a.status='PENDING' AND NOT EXISTS(
-			 SELECT 1 FROM chat_blocks b WHERE (b.blocker_id,b.blocked_id) IN ((a.user_id,?),(?,a.user_id))))`, j.Reference, j.UserID, j.UserID).Scan(&relevant).Error
-			if err != nil || !relevant {
-				return "", err
-			}
-		}
-		err = tx.Raw(`SELECT count(*) FROM applications a JOIN recruitments r ON r.id=a.recruitment_id
-   WHERE r.owner_id=? AND r.id=? AND a.status='PENDING' AND r.activity_status='ACTIVE' AND r.moderation_status='NORMAL' AND r.recruit_status <> 'CLOSED' AND r.deadline>?`, j.UserID, j.RecruitmentID, now).Scan(&count).Error
-		if err != nil || count == 0 {
-			return "", err
-		}
-		title = fmt.Sprintf("有 %d 条加入申请待处理", count)
+		return pendingDigest(tx, j, now)
 	case "CHAT_UNREAD":
 		start := now.In(shared.Shanghai())
 		day := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, shared.Shanghai())
@@ -186,7 +200,7 @@ func (s *Service) current(tx *gorm.DB, j domain.MailTask, now time.Time) (string
 		}
 	}
 	if s.Eligible != nil {
-		ok, err := s.Eligible(tx, j, now)
+		ok, err := s.Eligible(tx, *j, now)
 		if err != nil || !ok {
 			return "", err
 		}
@@ -222,7 +236,7 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 				return skip("unsubscribed")
 			}
 			if next := p.Next(job.Kind, now); next.After(now) {
-				return tx.Model(&job).Update("due_at", next).Error
+				return tx.Model(&job).Updates(map[string]any{"due_at": next, "quiet_delayed": true}).Error
 			}
 			to, err := address(tx, job.UserID)
 			if err != nil {
@@ -231,7 +245,7 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 			if to == "" || s.Cipher.Digest(to) != job.Recipient {
 				return skip("binding_changed")
 			}
-			title, err := s.current(tx, job, now)
+			title, err := s.current(tx, &job, now)
 			if err != nil {
 				return err
 			}

@@ -51,6 +51,8 @@ func (s *Service) sendReset(ctx context.Context, email string) (Challenge, error
 		if err = s.Mail.Send(ctx, email, code, "reset", id); err != nil {
 			return Challenge{}, shared.Problem(503, "email_send_failed")
 		}
+		// An observation must never prevent the student from using a delivered code.
+		_ = storage.Observe(s.DB.WithContext(ctx), u.ID, "reset_delivered", 0, "")
 	}
 	purpose := resetPurpose(u)
 	digest := s.Cipher.Digest("mail:" + email + ":" + purpose + ":" + shared.Number(u.ID) + ":" + id + ":" + code)

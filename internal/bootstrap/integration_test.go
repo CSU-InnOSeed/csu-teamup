@@ -3,6 +3,7 @@ package bootstrap_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -143,6 +144,8 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	if err := cache.Ping(ctx); err != nil {
 		t.Fatal(err)
 	}
+	kv := &testCache{redis: cache, prefix: "teamup_it_" + rand.Text() + ":"}
+	defer kv.close(ctx)
 	node, err := snowflake.NewNode(13)
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +154,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modules := bootstrap.Assemble(bootstrap.Dependencies{DB: db, Redis: cache, Node: node, Secret: bytes.Repeat([]byte{1}, 32), DataKey: bytes.Repeat([]byte{2}, 32),
+	modules := bootstrap.Assemble(bootstrap.Dependencies{DB: db, Redis: kv, Node: node, Secret: bytes.Repeat([]byte{1}, 32), DataKey: bytes.Repeat([]byte{2}, 32),
 		SMS:  accountstore.SMS{URL: providers.URL + "/send", Token: "integration-only", Client: providers.Client()},
 		Mail: recordedMail{mu: &mu, proofs: proofs, notices: &deliveries}, Website: "https://example.org",
 		Objects: assetstore.S3{Endpoint: endpoint, Bucket: "private", Region: "us-east-1", PathStyle: true,
@@ -251,7 +254,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	clearMailCooldown := func(address string) {
 		t.Helper()
 		prefix := "teamup:mail:{" + (security.Cipher{Key: bytes.Repeat([]byte{2}, 32)}).Digest(address) + "}:"
-		if err := cache.Delete(ctx, prefix+"cooldown"); err != nil {
+		if err := kv.Delete(ctx, prefix+"cooldown"); err != nil {
 			t.Fatal(err)
 		}
 	}

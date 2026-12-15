@@ -16,9 +16,13 @@
 
 跨模块用例通过调用方定义的小接口协作。招募变更、通知写入、附件绑定和注销清理需要一起提交时，会传入同一个 PostgreSQL 事务。通知待办和运营统计通过同库只读查询生成。
 
+## 组队功能
+
+本轮覆盖账号管理、邮件偏好、私聊治理、申请审批、分享回访、模板复用、组队名片与邀约、候补、收藏订阅、日程与出席。数据库迁移至第 14 版。功能顺序、配套前端和验证说明见[版本记录](docs/iteration-2026-12.md)，变更前请阅读[运行与恢复](docs/operations.md)。
+
 ## 私聊
 
-招募详情页可以发起与发起人的一对一站内私聊，不必先申请。消息持久化在 PostgreSQL 的 `chat_conversations`、`chat_participants` 和 `chat_messages`，未读数由每个用户自己的已读游标实时计算；同一招募下每对账号只有一条会话，`client_id` 让断线重试保持幂等。实时推送使用一次性的 WebSocket ticket，消息仍以 PostgreSQL 和 REST 同步为准；多实例部署时连接只存在于当前进程，客户端应按 `after_id` 兜底同步。接口、权限、WebSocket 事件以及 Dexie.js + 内存缓存的前端参考实现见 [私聊文档](docs/chat.md)，接口速查见 [后端接口](docs/api.md)。
+双方未拉黑且对方允许陌生人私聊时，学生可在申请前联系队长。关闭后按同队和有效申请关系判断。消息持久化在 PostgreSQL 的 `chat_conversations`、`chat_participants` 和 `chat_messages`，未读数由每个用户自己的已读游标实时计算；同一招募下每对账号只有一条会话，`client_id` 让断线重试保持幂等。实时推送使用一次性的 WebSocket ticket，消息仍以 PostgreSQL 和 REST 同步为准；多实例部署时连接只存在于当前进程，客户端应按 `after_id` 兜底同步。接口、权限、WebSocket 事件以及 Dexie.js + 内存缓存的前端参考实现见 [私聊文档](docs/chat.md)，接口速查见 [后端接口](docs/api.md)。
 
 ## Docker Compose 测试环境
 
@@ -63,7 +67,7 @@ go run ./cmd/teamup
 
 ## 依赖接入
 
-**邮箱**通过 `mail` 配置发送注册验证、绑定换绑和账号安全验证码。生产环境使用 `mode: smtp`，填写 `host`、`port`、`username`、`password`、`from`；465 端口默认隐式 TLS，587 端口默认 STARTTLS，也可用 `tls: ssl|starttls|none` 显式指定。仅在本机开发时可使用 `mode: log`，验证码会写入服务日志，禁止用于生产。
+**邮箱**通过 `mail` 配置发送注册验证、绑定换绑和账号安全验证码，也用于密码变更回执及学生订阅的业务通知。请将 `website` 设为学生端对外地址，邮件中的站内链接和日历导出会使用它。生产环境使用 `mode: smtp`，填写 `host`、`port`、`username`、`password`、`from`；465 端口默认隐式 TLS，587 端口默认 STARTTLS，也可用 `tls: ssl|starttls|none` 显式指定。仅在本机开发时可使用 `mode: log`，验证码会写入服务日志，禁止用于生产。
 
 **短信**通过 `sms.url` 指定服务端 HTTP 网关，可直接接入符合此契约的自有网关。使用 HTTPS 和 Bearer 凭据。网关收到请求并成功提交给短信供应商后返回 2xx，失败返回非 2xx。建议网关以 `challenge_id` 去重，并确保日志不收集验证码。当前项目仓库未提供运营短信供应商或模板，因此需部署接收该契约的适配端后发送真实短信。
 

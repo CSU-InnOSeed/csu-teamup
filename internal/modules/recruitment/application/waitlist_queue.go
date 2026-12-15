@@ -67,6 +67,9 @@ func (s *Service) syncQueue(tx *gorm.DB, r domain.Recruitment, change string) er
 	if err := s.allocateQueue(tx, r, change); err != nil {
 		return err
 	}
+	if err := s.observeVacancies(tx, r); err != nil {
+		return err
+	}
 	return s.refreshFavorites(tx, r)
 }
 

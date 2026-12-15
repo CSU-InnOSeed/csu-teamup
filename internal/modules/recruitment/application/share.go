@@ -82,6 +82,31 @@ func (s *Service) Resumes(ctx context.Context, user shared.ID) ([]ResumeView, er
 	}
 	return out, nil
 }
+
+// Snapshot only the disposition and target ID. Applying or joining clears the
+// intent and must not erase the denominator of the return rate.
+func (s *Service) RecordResumeTargets(tx *gorm.DB, user shared.ID) error {
+	var intents []domain.ResumeIntent
+	if err := tx.Where("user_id=? AND expires_at>?", user, shared.Now()).Find(&intents).Error; err != nil {
+		return err
+	}
+	for _, v := range intents {
+		state := "AVAILABLE"
+		team, _, err := s.Readable(tx, user, v.RecruitmentID)
+		if errors.Is(err, shared.ErrMissing) || errors.Is(err, shared.ErrForbidden) {
+			state = "UNAVAILABLE"
+		} else if err != nil {
+			return err
+		} else if team.ActivityStatus != "ACTIVE" || team.RecruitStatus == "CLOSED" || !shared.Now().Before(team.Deadline) {
+			state = "ENDED"
+		}
+		if err := storage.Observe(tx, user, "resume_target", v.RecruitmentID, state); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func clearResume(tx *gorm.DB, user, id shared.ID) error {
 	return tx.Delete(&domain.ResumeIntent{}, "user_id=? AND recruitment_id=?", user, id).Error
 }
