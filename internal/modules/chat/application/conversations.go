@@ -17,7 +17,15 @@ import (
 // recruitment owner. It is safe to call repeatedly: the pair is unique per
 // recruitment and the second call returns the existing conversation.
 func (s *Service) Start(ctx context.Context, user, recruitment shared.ID) (ConversationView, bool, error) {
-	if user == 0 || recruitment == 0 {
+	return s.start(ctx, user, recruitment, 0)
+}
+
+func (s *Service) StartForApplication(ctx context.Context, user, application shared.ID) (ConversationView, bool, error) {
+	return s.start(ctx, user, 0, application)
+}
+
+func (s *Service) start(ctx context.Context, user, recruitment, application shared.ID) (ConversationView, bool, error) {
+	if user == 0 || (recruitment == 0 && application == 0) {
 		return ConversationView{}, false, shared.ErrMissing
 	}
 	if err := s.limit(ctx, "chat-start:"+shared.Number(user), time.Minute, 20); err != nil {
@@ -32,17 +40,28 @@ func (s *Service) Start(ctx context.Context, user, recruitment shared.ID) (Conve
 		if err := s.Account.RequireActive(tx, user); err != nil {
 			return err
 		}
+		var target shared.ID
+		if application != 0 {
+			var err error
+			recruitment, target, err = s.Recruitment.ApplicantForChat(tx, user, application)
+			if err != nil {
+				return err
+			}
+		}
 		r, _, err := s.Recruitment.Readable(tx, user, recruitment)
 		if err != nil {
 			return err
 		}
-		if r.OwnerID == user {
+		if target == 0 {
+			target = r.OwnerID
+		}
+		if target == user {
 			return shared.Problem(422, "cannot_message_self")
 		}
-		if err := requireContact(tx, user, r.OwnerID, r.ID); err != nil {
+		if err := requireContact(tx, user, target, r.ID); err != nil {
 			return err
 		}
-		a, b := domain.NormalizePair(user, r.OwnerID)
+		a, b := domain.NormalizePair(user, target)
 		var existing domain.ChatConversation
 		err = tx.Take(&existing, "recruitment_id = ? AND user_a_id = ? AND user_b_id = ?", recruitment, a, b).Error
 		if err == nil {

@@ -949,8 +949,41 @@ func TestStudentAndAdminJourney(t *testing.T) {
 		t.Fatalf("last feed page returned another cursor: %v", page["next_cursor"])
 	}
 	check(hit("GET", recruitment, "", "", nil), 200)
-	application := object(hit("POST", recruitment+"/applications", first, "application", map[string]any{"version": 1, "message": "我周末有空"}), 201)
+	check(hit("POST", recruitment+"/applications", first, "", map[string]any{"version": 1, "message": "  "}), 422)
+	application := object(hit("POST", recruitment+"/applications", first, "application", map[string]any{"version": 1, "message": "我周末有空", "intended_role": " 后卫 "}), 201)
 	applyPath := student + "/applications/" + application["id"].(string)
+	t.Run("application progress", func(t *testing.T) {
+		aid := application["id"].(string)
+		check(hit("POST", applyPath+"/hold", owner, "", nil), 204)
+		rows := array(hit("GET", recruitment+"/applications?held=1&sort=newest&role="+url.QueryEscape("后卫"), owner, "", nil), 200)
+		if len(rows) != 1 || rows[0]["held"] != true || rows[0]["intended_role"] != "后卫" {
+			t.Fatal(rows)
+		}
+		check(hit("POST", applyPath+"/nudge", first, "", nil), 409)
+		if err := db.Exec("UPDATE applications SET created_at=NOW()-interval '25 hours' WHERE id=?", aid).Error; err != nil {
+			t.Fatal(err)
+		}
+		rows = array(hit("GET", student+"/me/applications?offset=80&focus="+aid, first, "", nil), 200)
+		if len(rows) != 1 || rows[0]["held"] != nil || rows[0]["can_nudge"] != true || rows[0]["team"].(map[string]any)["id"] != publicID {
+			t.Fatal(rows)
+		}
+		for range 2 {
+			check(hit("POST", applyPath+"/nudge", first, "", nil), 204)
+		}
+		var n int64
+		if err := db.Table("notifications").Where("type='APPLICATION_NUDGE' AND reference=?", aid).Count(&n).Error; err != nil || n != 1 {
+			t.Fatal(err, n)
+		}
+		check(hit("POST", applyPath+"/release", owner, "", nil), 204)
+		check(hit("POST", applyPath+"/conversation", second, "", nil), 404)
+		check(hit("PUT", student+"/me/chat-settings", first, "", map[string]any{"allow_strangers": false}), 204)
+		a := object(hit("POST", applyPath+"/conversation", owner, "", nil), 201)
+		b := object(hit("POST", recruitment+"/conversations", first, "", nil), 200)
+		if a["id"] != b["id"] {
+			t.Fatal("different application conversations")
+		}
+		check(hit("PUT", student+"/me/chat-settings", first, "", map[string]any{"allow_strangers": true}), 204)
+	})
 	pending := hit("GET", student+"/notifications?filter=pending", owner, "", nil)
 	check(pending, 200)
 	var pendingItems []map[string]any
@@ -977,6 +1010,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	if result["status"] != "ACCEPTED" {
 		t.Fatalf("unexpected transfer %v", result)
 	}
+	check(hit("POST", applyPath+"/conversation", owner, "", nil), 404)
 	w := hit("GET", recruitment+"/contacts", owner, "", nil)
 	check(w, 200)
 	if !strings.Contains(w.Body.String(), "new-contact") || strings.Contains(w.Body.String(), "123456") {

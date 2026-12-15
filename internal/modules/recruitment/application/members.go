@@ -15,8 +15,9 @@ import (
 )
 
 type JoinInput struct {
-	Version int    `json:"version"`
-	Message string `json:"message"`
+	IntendedRole string `json:"intended_role"`
+	Version      int    `json:"version"`
+	Message      string `json:"message"`
 }
 
 func (s *Service) eligibility(tx *gorm.DB, r domain.Recruitment, user shared.ID) error {
@@ -119,7 +120,8 @@ func (c Commands) Join(user, id shared.ID, in JoinInput, direct bool) (domain.Ap
 		minimum = 0
 	}
 	in.Message = strings.TrimSpace(in.Message)
-	if !shared.ValidLength(in.Message, minimum, 300) {
+	in.IntendedRole = strings.TrimSpace(in.IntendedRole)
+	if !shared.ValidLength(in.Message, minimum, 300) || !shared.ValidLength(in.IntendedRole, 0, 30) {
 		return a, shared.ErrInvalid
 	}
 	var last domain.Application
@@ -149,7 +151,8 @@ func (c Commands) Join(user, id shared.ID, in JoinInput, direct bool) (domain.Ap
 		}
 	}
 	a = domain.Application{ID: s.ID(), RecruitmentID: id, UserID: user, AttemptNo: last.AttemptNo + 1, Message: in.Message,
-		Status: "PENDING", RecruitmentVersion: r.Version, Method: method, CreatedAt: t}
+		IntendedRole: in.IntendedRole,
+		Status:       "PENDING", RecruitmentVersion: r.Version, Method: method, CreatedAt: t}
 	if direct {
 		a.Status = "ACCEPTED"
 		a.DecidedAt = &t
@@ -178,7 +181,7 @@ func (s *Service) addMember(tx *gorm.DB, r domain.Recruitment, user shared.ID, t
 }
 
 func (s *Service) applicationResult(tx *gorm.DB, a domain.Application, status, reason string) error {
-	if err := tx.Model(&a).Updates(map[string]any{"status": status, "reason": reason, "decided_at": shared.Now()}).Error; err != nil {
+	if err := tx.Model(&a).Updates(map[string]any{"status": status, "reason": reason, "decided_at": shared.Now(), "held": false}).Error; err != nil {
 		return err
 	}
 	if status != "WITHDRAWN" {
@@ -351,22 +354,49 @@ func (s *Service) Members(ctx context.Context, user, id shared.ID) ([]MemberView
 
 type ApplicationView struct {
 	domain.Application
+	Team              *TeamSummary           `json:"team,omitempty"`
+	HeldForReview     bool                   `json:"held,omitempty"`
+	CanNudge          bool                   `json:"can_nudge"`
+	CanReapply        bool                   `json:"can_reapply"`
+	CanChat           bool                   `json:"can_chat"`
 	Applicant         *accountdomain.Profile `json:"applicant,omitempty"`
 	CurrentMember     bool                   `json:"current_member"`
 	RecruitmentStatus string                 `json:"recruitment_status"`
 }
 
-func (s *Service) Applications(ctx context.Context, user, id shared.ID, status string, limit, offset int) ([]ApplicationView, error) {
+type ApplicationFilter struct {
+	Status, Role, Sort string
+	Held               bool
+	Focus              shared.ID
+}
+
+func (s *Service) Applications(ctx context.Context, user, id shared.ID, filter ApplicationFilter, limit, offset int) ([]ApplicationView, error) {
 	db := s.DB.WithContext(ctx)
 	q := db.Model(&domain.Application{})
+	status := filter.Status
 	if id != 0 {
 		var r domain.Recruitment
 		if err := db.Take(&r, "id=? AND owner_id=? AND moderation_status='NORMAL'", id, user).Error; err != nil {
 			return nil, storage.Missing(err)
 		}
-		q = q.Where("recruitment_id=?", id).Order("id")
+		q = q.Where("recruitment_id=?", id)
+		if filter.Sort == "newest" {
+			q = q.Order("created_at DESC,id DESC")
+		} else {
+			q = q.Order("created_at,id")
+		}
+		if filter.Role != "" {
+			q = q.Where("strpos(lower(intended_role),lower(?))>0", strings.TrimSpace(filter.Role))
+		}
+		if filter.Held {
+			q = q.Where("held AND status='PENDING' AND EXISTS(SELECT 1 FROM recruitments r WHERE r.id=applications.recruitment_id AND r.deadline>?)", shared.Now())
+		}
 	} else {
 		q = q.Where("user_id=?", user).Order("id DESC")
+	}
+	if filter.Focus != 0 {
+		q = q.Where("id=?", filter.Focus)
+		offset = 0
 	}
 	if status != "" {
 		if status == "PENDING" {
@@ -400,6 +430,9 @@ func (s *Service) Applications(ctx context.Context, user, id shared.ID, status s
 			a.Reason = "deadline_passed"
 		}
 		v := ApplicationView{Application: a, CurrentMember: m.ID != 0, RecruitmentStatus: state}
+		if err := s.applicationOptions(db, user, id != 0, r, &v); err != nil {
+			return nil, err
+		}
 		if id != 0 {
 			p, err := s.Account.Profile(db, a.UserID)
 			if err != nil {

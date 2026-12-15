@@ -9,6 +9,10 @@ func Migrate(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.Recruitment{}, &domain.Draft{}, &domain.Application{}, &domain.Membership{}, &domain.Transfer{}, &domain.Contact{}, &domain.Idempotency{})
 }
 
+func MigrateApplications(tx *gorm.DB) error {
+	return tx.AutoMigrate(&domain.Application{})
+}
+
 func AddConstraints(tx *gorm.DB) error {
 	for _, statement := range []string{
 		"CREATE UNIQUE INDEX one_pending_application ON applications(recruitment_id,user_id) WHERE status='PENDING'",

@@ -124,7 +124,7 @@ func mailPath(j domain.MailTask) string {
 	case "VERIFICATION_APPROVED", "VERIFICATION_REJECTED":
 		return "/me/verification"
 	case "APPLICATION_PENDING", "APPLICATION_NUDGE":
-		return team + "/applications?filter=PENDING"
+		return team + "/applications?filter=PENDING&focus=" + shared.Number(j.Reference)
 	case "APPLICATION_ACCEPTED", "APPLICATION_REJECTED", "APPLICATION_INVALIDATED":
 		return "/me/applications?focus=" + shared.Number(j.Reference)
 	case "CHAT_UNREAD":
@@ -148,6 +148,14 @@ func (s *Service) current(tx *gorm.DB, j domain.MailTask, now time.Time) (string
 	var err error
 	switch j.Kind {
 	case "APPLICATION_PENDING", "APPLICATION_NUDGE":
+		if j.Kind == "APPLICATION_NUDGE" {
+			var relevant bool
+			err = tx.Raw(`SELECT EXISTS(SELECT 1 FROM applications a WHERE a.id=? AND a.status='PENDING' AND NOT EXISTS(
+			 SELECT 1 FROM chat_blocks b WHERE (b.blocker_id,b.blocked_id) IN ((a.user_id,?),(?,a.user_id))))`, j.Reference, j.UserID, j.UserID).Scan(&relevant).Error
+			if err != nil || !relevant {
+				return "", err
+			}
+		}
 		err = tx.Raw(`SELECT count(*) FROM applications a JOIN recruitments r ON r.id=a.recruitment_id
    WHERE r.owner_id=? AND r.id=? AND a.status='PENDING' AND r.activity_status='ACTIVE' AND r.moderation_status='NORMAL' AND r.recruit_status <> 'CLOSED' AND r.deadline>?`, j.UserID, j.RecruitmentID, now).Scan(&count).Error
 		if err != nil || count == 0 {

@@ -67,7 +67,7 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service) {
 	})
 	u.GET("/me/applications", func(c *gin.Context) {
 		l, o := transport.Page(c)
-		v, err := s.Applications(transport.Context(c), transport.Actor(c), 0, c.Query("status"), l, o)
+		v, err := s.Applications(transport.Context(c), transport.Actor(c), 0, app.ApplicationFilter{Status: c.Query("status"), Focus: transport.IDQuery(c, "focus")}, l, o)
 		transport.Reply(c, 200, v, err)
 	})
 	registerCommands(u, s)
@@ -114,7 +114,9 @@ func registerCommands(r *gin.RouterGroup, s *app.Service) {
 	}
 	g.GET("/applications", func(c *gin.Context) {
 		l, o := transport.Page(c)
-		v, err := s.Applications(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), c.Query("status"), l, o)
+		v, err := s.Applications(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), app.ApplicationFilter{
+			Status: c.Query("status"), Focus: transport.IDQuery(c, "focus"), Role: c.Query("role"), Sort: c.Query("sort"), Held: c.Query("held") == "1",
+		}, l, o)
 		transport.Reply(c, 200, v, err)
 	})
 	g.GET("/members", func(c *gin.Context) {
@@ -164,6 +166,12 @@ func registerCommands(r *gin.RouterGroup, s *app.Service) {
 			})
 		}
 	})
+	for _, action := range []string{"hold", "release", "nudge"} {
+		r.POST("/applications/:id/"+action, transport.ParameterIDs("id"), func(c *gin.Context) {
+			id := transport.IDParam(c, "id")
+			command(s, c, 204, id, action, func(team app.Commands) (any, error) { return nil, team.MarkApplication(transport.Actor(c), id, action) })
+		})
+	}
 	for _, action := range []string{"withdraw", "accept", "reject"} {
 		r.POST("/applications/:id/"+action, transport.ParameterIDs("id"), func(c *gin.Context) {
 			in, ok := transport.Body[transport.ReasonInput](c, true)

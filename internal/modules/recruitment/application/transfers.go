@@ -121,6 +121,9 @@ func (c Commands) DecideTransfer(user, id shared.ID, action string, in TransferI
 		if err := tx.Model(&r).Updates(map[string]any{"owner_id": user, "version": r.Version + 1}).Error; err != nil {
 			return t, err
 		}
+		if err := s.transferApplications(tx, r.ID, user); err != nil {
+			return t, err
+		}
 		if err := s.notifyMembers(tx, r, "TRANSFER_ACCEPTED", t.ID); err != nil {
 			return t, err
 		}

@@ -47,6 +47,14 @@ func RegisterStudent(u *gin.RouterGroup, s *app.Service) {
 			transport.Done(c, s.Mute(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), *in.Muted))
 		}
 	})
+	u.POST("/applications/:id/conversation", transport.ParameterIDs("id"), func(c *gin.Context) {
+		view, created, err := s.StartForApplication(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"))
+		status := 200
+		if created {
+			status = 201
+		}
+		transport.Reply(c, status, view, err)
+	})
 	u.POST("/recruitments/:id/conversations", transport.ParameterIDs("id"), func(c *gin.Context) {
 		view, created, err := s.Start(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"))
 		if err != nil {

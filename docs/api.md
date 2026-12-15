@@ -51,7 +51,8 @@
 | POST `/recruitments` | 发布，必带 `Idempotency-Key`，可传 `draft_id, draft_version` 成功后移除对应草稿 |
 | PATCH `/recruitments/:id` | 提交完整可编辑表单和 `version`。关键字段和范围变更须传 `confirm_changes: true`；省略 `asset_ids` 保留图片，空数组移除图片 |
 | POST `/recruitments/:id/{pause,resume,close,end,cancel}` | `version?`、`reason?`；取消必填原因 |
-| GET / POST `/recruitments/:id/applications` | 发起人审批列表／申请，提交 `version, message` |
+| GET / POST `/recruitments/:id/applications` | 队长按 `status, role, held=1, sort=newest, focus` 筛选，申请提交 `version, message, intended_role`，留言 1 至 300 字，角色选填最多 30 字 |
+| POST `/applications/:id/{hold,release,nudge,conversation}` | 当前队长保留、取消保留，申请人满 24 小时后提醒一次，或当前队长与有效申请人建立私聊。保留不占位 |
 | POST `/applications/:id/{withdraw,accept,reject}` | 撤回、通过或拒绝；拒绝可传 `reason`。审批失去资格的申请会返回实际结果 `INVALIDATED` |
 | POST `/recruitments/:id/join` | 直接加入，提交 `version, message?` |
 | GET `/recruitments/:id/members` | 当前成员读取名单 |
@@ -62,7 +63,7 @@
 | POST `/transfers/:id/{accept,reject,withdraw}` | 提交转让单 `version`，接受同时提交新的 `contacts` |
 | GET / PUT `/recruitments/:id/contacts` | 有效认证的当前成员读取；发起人修改提交 `version, contacts` |
 | GET `/me/recruitments` | `relation=owned\|joined`，owned 的 `status=ACTIVE\|ENDED\|CANCELLED`，joined 的 `status=current\|history` |
-| GET `/me/applications` | 个人申请，支持 `status`，包含当前成员关系 |
+| GET `/me/applications` | 个人申请支持 `status,focus`，返回当前成员关系、可见招募摘要和可执行动作 |
 | GET `/notifications` / `/notifications/unread-count` | `filter=all\|unread\|pending`；待处理与已读独立 |
 | POST `/notifications/:id/read` / `/notifications/read-all` | 标记已读，204 |
 | GET / PUT `/me/chat-settings` | 陌生人私聊开关 `allow_strangers`，默认开启，关闭后同一招募的有效申请双方或当前同队成员可以沟通 |

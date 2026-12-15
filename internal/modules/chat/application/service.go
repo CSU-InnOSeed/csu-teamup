@@ -34,6 +34,7 @@ type accountService interface {
 }
 
 type recruitmentService interface {
+	ApplicantForChat(tx *gorm.DB, user, id shared.ID) (shared.ID, shared.ID, error)
 	ReadableTitles(tx *gorm.DB, user shared.ID, ids []shared.ID) (map[shared.ID]string, error)
 	Readable(tx *gorm.DB, user, id shared.ID) (recruitmentdomain.Recruitment, recruitmentdomain.Membership, error)
 }

@@ -62,6 +62,9 @@ type Draft struct {
 }
 
 type Application struct {
+	IntendedRole       string     `json:"intended_role,omitempty" gorm:"not null;default:''"`
+	Held               bool       `json:"-" gorm:"not null;default:false"`
+	NudgedAt           *time.Time `json:"nudged_at,omitempty"`
 	ID                 shared.ID  `json:"id,string" gorm:"primaryKey;autoIncrement:false"`
 	RecruitmentID      shared.ID  `json:"recruitment_id,string" gorm:"index:application_person"`
 	UserID             shared.ID  `json:"user_id,string" gorm:"index;index:application_person"`
