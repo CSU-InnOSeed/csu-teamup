@@ -8,6 +8,9 @@ import (
 )
 
 func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
+	if err := tx.Where("user_id=?", user).Delete(&domain.RecruitmentTemplate{}).Error; err != nil {
+		return err
+	}
 	if err := tx.Where("user_id=?", user).Delete(&domain.ResumeIntent{}).Error; err != nil {
 		return err
 	}

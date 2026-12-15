@@ -30,11 +30,13 @@ type RecruitInput struct {
 	ConfirmChanges bool           `json:"confirm_changes,omitempty"`
 }
 
-func (c Commands) Publish(user shared.ID, in RecruitInput) (domain.Recruitment, error) {
-	s, tx := c.service, c.tx
-	_, err := s.Account.LockUserStatus(tx, user)
+func (s *Service) prepareRecruitment(tx *gorm.DB, user shared.ID, in RecruitInput) (domain.Recruitment, error) {
+	status, err := s.Account.LockUserStatus(tx, user)
 	if err != nil {
 		return domain.Recruitment{}, err
+	}
+	if status != "ACTIVE" {
+		return domain.Recruitment{}, shared.ErrForbidden
 	}
 	i, err := s.Campus.RequireCampus(tx, user)
 	if err != nil {
@@ -83,6 +85,16 @@ func (c Commands) Publish(user shared.ID, in RecruitInput) (domain.Recruitment, 
 	r := domain.Recruitment{ID: s.ID(), OwnerID: user, PublisherID: user, CapacityLimit: p.MaxCapacity, Category: in.Category, JoinMode: in.JoinMode, SchoolID: i.SchoolID, CampusID: i.CampusID, CityID: i.CityID,
 		SchoolName: names.SchoolName, CampusName: names.CampusName, CityName: names.CityName, VerificationID: i.VerificationID,
 		RecruitmentFields: in.RecruitmentFields, RecruitStatus: "OPEN", ActivityStatus: "ACTIVE", ModerationStatus: "NORMAL", Version: 1, MemberCount: 1, CreatedAt: t}
+	return r, nil
+}
+
+func (c Commands) Publish(user shared.ID, in RecruitInput) (domain.Recruitment, error) {
+	s, tx := c.service, c.tx
+	r, err := s.prepareRecruitment(tx, user, in)
+	if err != nil {
+		return r, err
+	}
+	t := r.CreatedAt
 	if err := tx.Create(&r).Error; err != nil {
 		return r, err
 	}

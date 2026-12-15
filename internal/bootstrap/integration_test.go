@@ -635,6 +635,42 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	}
 	id := direct["id"].(string)
 	recruitment := student + "/recruitments/" + id
+	t.Run("template owner isolation and version checks", func(t *testing.T) {
+		base := student + "/me/templates"
+		check(hit("GET", recruitment+"/reuse", first, "", nil), 404)
+		copyFields := object(hit("GET", recruitment+"/reuse", owner, "", nil), 200)
+		if copyFields["title"] != publish["title"] {
+			t.Fatal(copyFields)
+		}
+		save := map[string]any{"name": " 周末约球 ", "payload": publish}
+		item := object(hit("POST", base, owner, "", save), 201)
+		for _, fields := range []map[string]any{copyFields, item["payload"].(map[string]any)} {
+			for _, key := range []string{"contacts", "asset_ids", "start_at", "end_at", "visibility", "deadline", "external_count", "owner_id", "member_count"} {
+				if _, ok := fields[key]; ok {
+					t.Fatal(key, fields)
+				}
+			}
+		}
+		check(hit("POST", base, owner, "", save), 409)
+		if others := array(hit("GET", base, first, "", nil), 200); len(others) > 0 {
+			t.Fatal(others)
+		}
+		itemPath := base + "/" + item["id"].(string)
+		rename := map[string]any{"name": "新名称", "version": 1}
+		check(hit("PATCH", itemPath, first, "", rename), 404)
+		check(hit("PATCH", itemPath, owner, "", rename), 200)
+		check(hit("PATCH", itemPath, owner, "", rename), 409)
+		check(hit("DELETE", itemPath, owner, "", map[string]int{"version": 2}), 204)
+		for i := 0; i < 20; i++ {
+			save["name"] = fmt.Sprintf("模板%d", i)
+			check(hit("POST", base, owner, "", save), 201)
+		}
+		save["name"] = "超出上限"
+		check(hit("POST", base, owner, "", save), 409)
+		if drafts := array(hit("GET", student+"/me/drafts", owner, "", nil), 200); len(drafts) != 0 {
+			t.Fatal(drafts)
+		}
+	})
 	delete(publish, "asset_ids")
 	t.Run("private image revalidation", func(t *testing.T) {
 		for _, path := range []string{avatarPath + "?context=" + id, student + "/assets/" + photo + "/content"} {

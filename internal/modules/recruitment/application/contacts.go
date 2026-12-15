@@ -18,37 +18,44 @@ type ContactInput struct {
 	Note    string    `json:"note,omitempty"`
 }
 
-func (s *Service) replaceContacts(tx *gorm.DB, user, id shared.ID, inputs []ContactInput) error {
+func (s *Service) prepareContacts(id shared.ID, inputs []ContactInput) ([]domain.Contact, []shared.ID, error) {
 	if inputs != nil && (len(inputs) < 1 || len(inputs) > 3) {
-		return shared.ErrInvalid
+		return nil, nil, shared.ErrInvalid
 	}
 	ids := make([]shared.ID, 0, len(inputs))
 	contacts := make([]domain.Contact, 0, len(inputs))
 	for _, in := range inputs {
 		value := strings.TrimSpace(in.Value)
 		if !shared.ValidLength(in.Note, 0, 100) {
-			return shared.ErrInvalid
+			return nil, nil, shared.ErrInvalid
 		}
 		c := domain.Contact{ID: s.ID(), RecruitmentID: id, Type: in.Type, AssetID: in.AssetID, Note: in.Note}
 		switch in.Type {
 		case "WECHAT", "QQ", "QQ_GROUP":
 			if !shared.ValidLength(value, 1, 100) || in.AssetID != 0 {
-				return shared.ErrInvalid
+				return nil, nil, shared.ErrInvalid
 			}
 			var err error
 			c.Encrypted, err = s.Cipher.Seal([]byte(value))
 			if err != nil {
-				return err
+				return nil, nil, err
 			}
 		case "WECHAT_QR", "QQ_QR":
 			if value != "" || in.AssetID <= 0 {
-				return shared.ErrInvalid
+				return nil, nil, shared.ErrInvalid
 			}
 			ids = append(ids, in.AssetID)
 		default:
-			return shared.ErrInvalid
+			return nil, nil, shared.ErrInvalid
 		}
 		contacts = append(contacts, c)
+	}
+	return contacts, ids, nil
+}
+func (s *Service) replaceContacts(tx *gorm.DB, user, id shared.ID, inputs []ContactInput) error {
+	contacts, ids, err := s.prepareContacts(id, inputs)
+	if err != nil {
+		return err
 	}
 	if err := s.Bindings.ReplaceAssets(tx, user, id, assetdomain.AssetContact, ids); err != nil {
 		return err
