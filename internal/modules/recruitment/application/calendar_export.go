@@ -73,7 +73,11 @@ func calendarFile(site string, r domain.Recruitment, rows []domain.Occurrence, n
 		line("DTSTART;TZID=Asia/Shanghai:" + o.StartAt.In(tz).Format("20060102T150405"))
 		line("DTEND;TZID=Asia/Shanghai:" + o.EndAt.In(tz).Format("20060102T150405"))
 		line("SUMMARY:" + escapeCalendarText.Replace(r.Title))
-		line("LOCATION:" + escapeCalendarText.Replace(r.Location))
+		location := o.Location
+		if o.LocationType == "" {
+			location = r.Location
+		}
+		line("LOCATION:" + escapeCalendarText.Replace(location))
 		if link {
 			target := base.JoinPath("me", "calendar")
 			target.RawQuery = "focus=" + shared.Number(o.ID)

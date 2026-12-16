@@ -18,8 +18,20 @@ type ContactInput struct {
 	Note    string    `json:"note,omitempty"`
 }
 
+// Only an explicit choice permits empty contacts. Legacy clients that send
+// real contacts continue to use external mode.
+func contactChoice(mode string, inputs []ContactInput) (string, error) {
+	if mode == "" {
+		mode = "EXTERNAL"
+	}
+	if (mode == "EXTERNAL" && len(inputs) >= 1 && len(inputs) <= 3) || (mode == "IN_APP" && len(inputs) == 0) {
+		return mode, nil
+	}
+	return "", shared.Problem(422, "contact_choice_required")
+}
+
 func (s *Service) prepareContacts(id shared.ID, inputs []ContactInput) ([]domain.Contact, []shared.ID, error) {
-	if inputs != nil && (len(inputs) < 1 || len(inputs) > 3) {
+	if len(inputs) > 3 {
 		return nil, nil, shared.ErrInvalid
 	}
 	ids := make([]shared.ID, 0, len(inputs))
@@ -97,7 +109,7 @@ func (s *Service) ContactValues(tx *gorm.DB, id shared.ID) ([]domain.ContactView
 	return result, nil
 }
 
-func (c Commands) UpdateContacts(user, id shared.ID, version int, inputs []ContactInput) error {
+func (c Commands) UpdateContacts(user, id shared.ID, version int, mode string, inputs []ContactInput) error {
 	s, tx := c.service, c.tx
 	var r domain.Recruitment
 	if err := storage.Lock(tx, &r, id); err != nil {
@@ -115,13 +127,14 @@ func (c Commands) UpdateContacts(user, id shared.ID, version int, inputs []Conta
 	if version != r.Version {
 		return shared.ErrVersion
 	}
-	if len(inputs) == 0 {
-		return shared.ErrInvalid
+	mode, err := contactChoice(mode, inputs)
+	if err != nil {
+		return err
 	}
 	if err := s.replaceContacts(tx, user, id, inputs); err != nil {
 		return err
 	}
-	if err := tx.Model(&r).Update("version", r.Version+1).Error; err != nil {
+	if err := tx.Model(&r).Updates(map[string]any{"version": r.Version + 1, "contact_mode": mode}).Error; err != nil {
 		return err
 	}
 	return s.notifyMembers(tx, r, "CONTACTS_CHANGED", id)

@@ -187,7 +187,7 @@ func (s *Service) Stats(ctx context.Context) (map[string]any, error) {
 		OldestSeconds *float64 `json:"oldest_seconds"`
 	}
 	if err := db.Raw(`SELECT count(*) count, max(EXTRACT(EPOCH FROM NOW()-a.created_at)) oldest_seconds
-      FROM applications a JOIN recruitments r ON r.id=a.recruitment_id WHERE a.status='PENDING'
+      FROM applications a JOIN recruitments r ON r.id=a.recruitment_id WHERE a.status='PENDING' AND NOT a.reconfirm
       AND r.deadline>NOW() AND r.activity_status='ACTIVE' AND r.recruit_status<>'CLOSED' AND r.moderation_status='NORMAL'`).Scan(&pending).Error; err != nil {
 		return nil, err
 	}

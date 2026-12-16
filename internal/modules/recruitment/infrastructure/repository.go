@@ -27,19 +27,11 @@ func AccountCounts(db *gorm.DB, user shared.ID) (domain.AccountCounts, error) {
 	if err := db.Model(&domain.Membership{}).Where("user_id=? AND role='MEMBER' AND left_at IS NULL", user).Count(&counts.Joined).Error; err != nil {
 		return counts, err
 	}
-	t := shared.Now()
-	if err := db.Model(&domain.Application{}).Joins("JOIN recruitments r ON r.id=applications.recruitment_id").
-		Where("r.owner_id=? AND applications.status='PENDING' AND r.activity_status='ACTIVE' AND r.moderation_status='NORMAL' AND r.recruit_status<>'CLOSED' AND r.deadline>?", user, t).Count(&counts.PendingApplications).Error; err != nil {
-		return counts, err
-	}
-	if err := db.Model(&domain.Transfer{}).Where("to_user=? AND status='PENDING' AND expires_at>?", user, t).Count(&counts.PendingTransfers).Error; err != nil {
-		return counts, err
-	}
-	if err := db.Table("active_invitations").Where("user_id=?", user).Count(&counts.PendingInvitations).Error; err != nil {
-		return counts, err
-	}
-	if err := db.Table("wait_tasks").Where("user_id=?", user).Count(&counts.PendingWaitlist).Error; err != nil {
-		return counts, err
-	}
-	return counts, nil
+	err := db.Raw(`SELECT count(*) AS pending_total,
+ count(*) FILTER (WHERE kind='APPLICATION_PENDING') AS pending_applications,
+ count(*) FILTER (WHERE kind='TRANSFER_PENDING') AS pending_transfers,
+ count(*) FILTER (WHERE kind='INVITATION_PENDING') AS pending_invitations,
+ count(*) FILTER (WHERE kind LIKE 'WAITLIST_%') AS pending_waitlist
+ FROM actionable_tasks WHERE user_id=?`, user).Scan(&counts).Error
+	return counts, err
 }

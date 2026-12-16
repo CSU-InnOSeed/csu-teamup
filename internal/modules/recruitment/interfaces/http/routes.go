@@ -14,6 +14,7 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service) {
 	registerTemplates(u, s)
 	registerInvitations(u, s)
 	registerWaitlist(u, s)
+	registerRoles(u, s)
 	registerFollowing(u, s)
 	registerCalendar(u, s)
 	r.GET("/recruitments", func(c *gin.Context) {
@@ -100,6 +101,14 @@ func registerCommands(r *gin.RouterGroup, s *app.Service) {
 		}
 	})
 	g := r.Group("/recruitments/:id", transport.ParameterIDs("id"))
+	g.POST("/preview-edit", func(c *gin.Context) {
+		if in, ok := transport.Body[app.RecruitInput](c, false); ok {
+			id := transport.IDParam(c, "id")
+			// A preview has no persistent side effects or replay cache.
+			result, err := s.Command(transport.Context(c), transport.Principal(c), "preview-edit", "", in, func(team app.Commands) (any, error) { return team.PreviewEdit(transport.Actor(c), id, in) })
+			transport.Reply(c, 200, result, err)
+		}
+	})
 	g.PATCH("", func(c *gin.Context) {
 		in, ok := transport.Body[app.RecruitInput](c, false)
 		id := transport.IDParam(c, "id")
@@ -130,6 +139,7 @@ func registerCommands(r *gin.RouterGroup, s *app.Service) {
 	g.GET("/applications", func(c *gin.Context) {
 		l, o := transport.Page(c)
 		v, err := s.Applications(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), app.ApplicationFilter{
+			Flexible: c.Query("flexible") == "1", RoleID: c.Query("role_id"),
 			Status: c.Query("status"), Focus: transport.IDQuery(c, "focus"), Role: c.Query("role"), Sort: c.Query("sort"), Held: c.Query("held") == "1",
 		}, l, o)
 		transport.Reply(c, 200, v, err)
@@ -177,8 +187,14 @@ func registerCommands(r *gin.RouterGroup, s *app.Service) {
 		id := transport.IDParam(c, "id")
 		if ok {
 			command(s, c, 204, id, in, func(team app.Commands) (any, error) {
-				return nil, team.UpdateContacts(transport.Actor(c), id, in.Version, in.Contacts)
+				return nil, team.UpdateContacts(transport.Actor(c), id, in.Version, in.ContactMode, in.Contacts)
 			})
+		}
+	})
+	r.POST("/applications/:id/reconfirm", transport.ParameterIDs("id"), func(c *gin.Context) {
+		if in, ok := transport.Body[app.AdmissionConsent](c, false); ok {
+			id := transport.IDParam(c, "id")
+			command(s, c, 200, id, in, func(team app.Commands) (any, error) { return team.ReconfirmApplication(transport.Actor(c), id, in) })
 		}
 	})
 	for _, action := range []string{"hold", "release", "nudge"} {
@@ -193,7 +209,7 @@ func registerCommands(r *gin.RouterGroup, s *app.Service) {
 			id := transport.IDParam(c, "id")
 			if ok {
 				command(s, c, 200, id, in, func(team app.Commands) (any, error) {
-					return team.DecideApplication(transport.Actor(c), id, action, in.Reason)
+					return team.DecideApplication(transport.Actor(c), id, action, in.Reason, in.Version)
 				})
 			}
 		})
@@ -212,7 +228,14 @@ func registerCommands(r *gin.RouterGroup, s *app.Service) {
 }
 
 func browse(c *gin.Context) (app.Browse, bool) {
+	var token string
+	if cursor := c.Query("cursor"); len(cursor) > 3 && cursor[:3] == "s2." {
+		token = cursor[3:]
+	}
 	for _, field := range []string{"school_id", "city_id", "preferred_city_id", "campus_id", "cursor"} {
+		if field == "cursor" && token != "" {
+			continue
+		}
 		if c.Query(field) != "" && transport.IDQuery(c, field) == 0 {
 			transport.Fail(c, shared.ErrInvalid)
 			return app.Browse{}, false
@@ -221,6 +244,7 @@ func browse(c *gin.Context) (app.Browse, bool) {
 	limit, _ := transport.Page(c)
 	return app.Browse{User: transport.Actor(c), School: transport.IDQuery(c, "school_id"), City: transport.IDQuery(c, "city_id"), Campus: transport.IDQuery(c, "campus_id"), Cursor: transport.IDQuery(c, "cursor"),
 		Scope: c.Query("scope"), Category: c.Query("category"), Keyword: c.Query("q"), Location: c.Query("location_type"), Mode: c.Query("join_mode"),
+		Fee: c.Query("fee_type"), Sort: c.Query("sort"), Evening: c.Query("evening") == "true", HideConflicts: c.Query("hide_conflicts") == "true", PageToken: token,
 		PreferredCity: transport.IDQuery(c, "preferred_city_id"), Time: c.Query("time"), IncludeFull: c.Query("include_full") == "true", Limit: limit}, true
 }
 
@@ -252,6 +276,11 @@ func command(s *app.Service, c *gin.Context, status int, subject shared.ID, inpu
 	p := transport.Principal(c)
 	action := path.Join(c.FullPath(), strconv.FormatInt(int64(subject), 10))
 	result, err := s.Command(transport.Context(c), p, action, c.GetHeader("Idempotency-Key"), input, run)
+	if conflict, ok := err.(*app.EditConflict); ok {
+		c.Set("error_code", conflict.Code)
+		c.AbortWithStatusJSON(409, conflict)
+		return
+	}
 	if err != nil {
 		transport.Fail(c, err)
 		return

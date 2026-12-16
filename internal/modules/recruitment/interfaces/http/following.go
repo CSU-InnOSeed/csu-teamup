@@ -7,6 +7,18 @@ import (
 )
 
 func registerFollowing(u *gin.RouterGroup, s *app.Service) {
+	u.GET("/me/discovery-resume", func(c *gin.Context) {
+		v, err := s.DiscoveryResume(transport.Context(c), transport.Actor(c))
+		transport.Reply(c, 200, v, err)
+	})
+	u.PUT("/me/discovery-resume", func(c *gin.Context) {
+		if in, ok := transport.Body[app.SearchInput](c, false); ok {
+			command(s, c, 204, 0, in, func(team app.Commands) (any, error) { return nil, team.SaveSearch(transport.Actor(c), &in) })
+		}
+	})
+	u.DELETE("/me/discovery-resume", func(c *gin.Context) {
+		command(s, c, 204, 0, nil, func(team app.Commands) (any, error) { return nil, team.SaveSearch(transport.Actor(c), nil) })
+	})
 	u.GET("/me/favorites", func(c *gin.Context) {
 		l, o := transport.Page(c)
 		rows, err := s.Favorites(transport.Context(c), transport.Actor(c), c.Query("open") == "1", l, o)

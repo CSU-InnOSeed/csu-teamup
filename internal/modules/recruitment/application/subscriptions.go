@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -15,6 +14,8 @@ import (
 )
 
 type SubscriptionInput struct {
+	Upgrade       bool `json:"upgrade"`
+	ConfirmUpdate bool `json:"confirm_update"`
 	domain.FilterFields
 	Name    string `json:"name"`
 	Paused  bool   `json:"paused"`
@@ -29,6 +30,9 @@ type SubscriptionView struct {
 
 // An invalid school or campus never widens a personal subscription.
 func validFilter(db *gorm.DB, user shared.ID, f domain.FilterFields) (bool, error) {
+	if day, err := time.ParseInLocation(time.DateOnly, f.TimeFilter, shared.Shanghai()); err == nil && !day.AddDate(0, 0, 1).After(shared.Now()) {
+		return false, nil
+	}
 	var ok bool
 	err := db.Raw(`SELECT
  (?::bigint=0 OR EXISTS(SELECT 1 FROM active_students i JOIN schools s ON i.school_id=s.id AND s.enabled WHERE i.user_id=? AND i.school_id=?)) AND
@@ -55,7 +59,7 @@ func (s *Service) Subscriptions(ctx context.Context, user shared.ID, focus share
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, SubscriptionView{Subscription: sub, NeedsUpdate: !ok})
+		out = append(out, SubscriptionView{Subscription: sub, NeedsUpdate: sub.ReviewRequired || !ok})
 	}
 	return out, nil
 }
@@ -95,12 +99,19 @@ func (c Commands) WriteSubscription(user, id shared.ID, in SubscriptionInput, re
 	if err != nil {
 		return v, err
 	}
-	if !valid && !(id != 0 && in.Paused && in.FilterFields == sub.FilterFields) {
+	// A pause may leave unusable conditions in place. Only the editor's explicit
+	// confirmation can resume matching once the scope becomes usable again.
+	needsUpdate := !valid || sub.ReviewRequired && !in.ConfirmUpdate
+	if needsUpdate && !(id != 0 && in.Paused && !in.ConfirmUpdate && in.FilterFields == sub.FilterFields) {
 		return v, shared.Problem(409, "subscription_needs_update")
 	}
-	normalized := in.FilterFields
-	normalized.Keyword = strings.ToLower(normalized.Keyword)
-	key, err := json.Marshal(normalized)
+	if id == 0 || in.Upgrade {
+		sub.MatchVersion = 2
+	}
+	if sub.MatchVersion == 1 && (in.Evening || in.FeeType != "" || !shared.OneOf(in.TimeFilter, "", "today", "week", "recurring")) {
+		return v, shared.Problem(409, "subscription_needs_update")
+	}
+	key, err := in.SubscriptionKey(sub.MatchVersion)
 	if err != nil {
 		return v, err
 	}
@@ -108,7 +119,7 @@ func (c Commands) WriteSubscription(user, id shared.ID, in SubscriptionInput, re
 	var existing domain.Subscription
 	err = tx.Take(&existing, "user_id=? AND fingerprint=? AND id<>?", user, fingerprint, id).Error
 	if err == nil {
-		return SubscriptionView{Subscription: existing, Existing: true}, nil
+		return SubscriptionView{Subscription: existing, NeedsUpdate: existing.ReviewRequired || !valid, Existing: true}, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return v, err
@@ -117,12 +128,13 @@ func (c Commands) WriteSubscription(user, id shared.ID, in SubscriptionInput, re
 		sub.ID, sub.UserID, sub.CreatedAt = s.ID(), user, shared.Now()
 	}
 	sub.Name, sub.FilterFields, sub.Paused = in.Name, in.FilterFields, in.Paused
+	sub.ReviewRequired = needsUpdate
 	sub.Fingerprint = fingerprint
 	sub.Version++
 	if err := tx.Save(&sub).Error; err != nil {
 		return v, err
 	}
-	return SubscriptionView{Subscription: sub, NeedsUpdate: !valid}, nil
+	return SubscriptionView{Subscription: sub, NeedsUpdate: needsUpdate}, nil
 }
 
 func (s *Service) matches(tx *gorm.DB, sub domain.Subscription, team shared.ID, at time.Time) (bool, error) {
@@ -135,7 +147,7 @@ func (s *Service) matches(tx *gorm.DB, sub domain.Subscription, team shared.ID, 
 		return false, err
 	}
 	f := sub.FilterFields
-	q, err := browseQuery(tx, Browse{User: sub.UserID, School: f.SchoolID, Campus: f.CampusID, City: f.CityID, Keyword: f.Keyword, Category: f.Category, Location: f.LocationType, Time: f.TimeFilter, Mode: f.JoinMode, IncludeFull: f.IncludeFull}, i, at)
+	q, err := browseQuery(tx, Browse{User: sub.UserID, School: f.SchoolID, Campus: f.CampusID, City: f.CityID, Keyword: f.Keyword, Category: f.Category, Location: f.LocationType, Time: f.TimeFilter, Mode: f.JoinMode, IncludeFull: f.IncludeFull, Fee: f.FeeType, Evening: f.Evening, Legacy: sub.MatchVersion == 1}, i, at)
 	if err != nil {
 		return false, err
 	}
@@ -149,7 +161,7 @@ func (s *Service) matches(tx *gorm.DB, sub domain.Subscription, team shared.ID, 
 // not prevent delivery for another still active source.
 func (s *Service) newMatches(tx *gorm.DB, r domain.Recruitment) error {
 	var rows []domain.Subscription
-	if err := tx.Where(`NOT paused AND user_id<>? AND updated_at<=?
+	if err := tx.Where(`NOT paused AND NOT review_required AND user_id<>? AND updated_at<=?
  AND (school_id=0 OR school_id=?) AND (campus_id=0 OR campus_id=?) AND (city_id=0 OR city_id=?)
  AND (category='' OR category=?) AND (location_type='' OR location_type=?) AND (join_mode='' OR join_mode=?)
  AND EXISTS(SELECT 1 FROM users u WHERE u.id=subscriptions.user_id AND u.status='ACTIVE')`,
@@ -184,7 +196,7 @@ func (s *Service) newMatches(tx *gorm.DB, r domain.Recruitment) error {
 func (s *Service) validMatch(tx *gorm.DB, user, team shared.ID, now time.Time) (bool, error) {
 	var sources []domain.Subscription
 	err := tx.Joins("JOIN subscription_matches m ON m.subscription_id=subscriptions.id AND m.version=subscriptions.version").
-		Where("m.user_id=? AND m.recruitment_id=? AND NOT subscriptions.paused", user, team).Find(&sources).Error
+		Where("m.user_id=? AND m.recruitment_id=? AND NOT subscriptions.paused AND NOT subscriptions.review_required", user, team).Find(&sources).Error
 	if err != nil {
 		return false, err
 	}

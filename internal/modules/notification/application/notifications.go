@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Service) Notifications(ctx context.Context, user shared.ID, filter string, limit, offset int) ([]domain.NotificationView, error) {
-	if !shared.OneOf(filter, "", "all", "unread", "pending") {
+	if !shared.OneOf(filter, "", "all", "unread", "pending", "responses") {
 		return nil, shared.ErrInvalid
 	}
 	return inbox.List(s.DB.WithContext(ctx), user, filter, limit, offset)

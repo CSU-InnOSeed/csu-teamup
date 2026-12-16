@@ -60,9 +60,15 @@ type Occurrence struct {
 	RecruitmentID shared.ID `json:"recruitment_id,string" gorm:"index:calendar_team"`
 	Ordinal       int       `json:"ordinal" gorm:"index:calendar_team"`
 	Slot
-	Version   int       `json:"version"`
-	Status    string    `json:"status"`
-	UpdatedAt time.Time `json:"-"`
+	Location         string    `json:"location" gorm:"not null;default:''"`
+	LocationType     string    `json:"location_type" gorm:"not null;default:''"`
+	MeetingNote      string    `json:"-" gorm:"not null;default:''"`
+	PreviousLocation string    `json:"-" gorm:"not null;default:''"`
+	ChangedCount     int       `json:"-" gorm:"not null;default:0"`
+	UnchangedCount   int       `json:"-" gorm:"not null;default:0"`
+	Version          int       `json:"version"`
+	Status           string    `json:"status"`
+	UpdatedAt        time.Time `json:"-"`
 }
 
 type Attendance struct {

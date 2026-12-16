@@ -80,7 +80,7 @@ func (s *Service) MyRecruitments(ctx context.Context, user shared.ID, relation, 
 			if item.Recruitment != nil {
 				var pending int64
 				if r.ActivityStatus == "ACTIVE" && r.RecruitStatus != "CLOSED" && shared.Now().Before(r.Deadline) {
-					if err := db.Model(&domain.Application{}).Where("recruitment_id=? AND status='PENDING'", r.ID).Count(&pending).Error; err != nil {
+					if err := db.Table("actionable_tasks").Where("recruitment_id=? AND user_id=? AND kind='APPLICATION_PENDING'", r.ID, user).Count(&pending).Error; err != nil {
 						return nil, err
 					}
 				}
@@ -202,6 +202,9 @@ func (s *Service) WriteDraft(ctx context.Context, user, id shared.ID, version in
 		}
 		if payload == nil {
 			return shared.ErrInvalid
+		}
+		if !shared.OneOf(payload.ContactMode, "", "IN_APP", "EXTERNAL") || payload.ContactMode == "IN_APP" && len(payload.Contacts) != 0 {
+			return shared.Problem(422, "contact_choice_required")
 		}
 		bytes, err := json.Marshal(payload)
 		if err != nil {

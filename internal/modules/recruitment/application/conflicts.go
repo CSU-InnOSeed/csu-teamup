@@ -9,18 +9,20 @@ import (
 )
 
 type Conflict struct {
-	StartAt    time.Time `json:"start_at"`
-	EndAt      time.Time `json:"end_at"`
-	Title      string    `json:"title"`
-	OtherStart time.Time `json:"other_start"`
-	OtherEnd   time.Time `json:"other_end"`
+	OtherID      shared.ID `json:"-"`
+	OtherVersion int       `json:"-"`
+	StartAt      time.Time `json:"start_at"`
+	EndAt        time.Time `json:"end_at"`
+	Title        string    `json:"title"`
+	OtherStart   time.Time `json:"other_start"`
+	OtherEnd     time.Time `json:"other_end"`
 }
 
 // Private to the prospective student. An adjacent end/start boundary is free.
 func scheduleConflicts(db *gorm.DB, user, id shared.ID) ([]Conflict, error) {
 	rows := make([]Conflict, 0)
 	now := shared.Now()
-	err := db.Raw(`SELECT t.start_at,t.end_at,r.title,o.start_at AS other_start,o.end_at AS other_end
+	err := db.Raw(`SELECT t.start_at,t.end_at,r.title,o.start_at AS other_start,o.end_at AS other_end,o.id AS other_id,o.version AS other_version
  FROM occurrences t
  JOIN memberships m ON m.user_id=? AND m.left_at IS NULL AND m.recruitment_id<>t.recruitment_id
  JOIN recruitments r ON r.id=m.recruitment_id AND r.activity_status='ACTIVE' AND r.moderation_status='NORMAL'

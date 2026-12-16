@@ -211,6 +211,10 @@ func (s *Service) MayBlock(tx *gorm.DB, user, peer shared.ID) (bool, error) {
 }
 
 func (s *Service) OnBlock(tx *gorm.DB, user, peer shared.ID) error {
+	if err := tx.Model(&domain.RoleOffer{}).Where("status='PENDING' AND (owner_id,user_id) IN ((?,?),(?,?))", user, peer, peer, user).
+		Updates(map[string]any{"status": "INVALIDATED", "decided_at": shared.Now()}).Error; err != nil {
+		return err
+	}
 	if err := s.refreshWaiters(tx, user, peer); err != nil {
 		return err
 	}
