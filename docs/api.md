@@ -57,14 +57,14 @@
 | POST `/auth/register` | `email, challenge_id, code, username, password, agreement_version, return_to?`，校验注册邮箱验证码并创建账号，返回与登录相同的令牌对。用户名 3–20 位，以字母开头，可含字母、数字和下划线且不区分大小写；密码 8–72 位 |
 | POST `/auth/login` | `account, password, return_to?`，`account` 为用户名或邮箱，返回 `access_token, refresh_token, expires_in, return_to?` |
 | GET `/auth/username-availability?username=` | 注册前检查用户名是否可用，返回 `{"available": bool}`；用户名格式非法返回 422 |
-| POST `/auth/sms-challenges` | `phone, purpose`。支持 `bind`、`change_old`、`change_new`、`deletion`、`appeal`。绑定、换绑和注销发码需要登录 |
+| POST `/auth/sms-challenges` | `phone, purpose`。支持 `deletion`、`appeal`。注销发码需要登录 |
 | POST `/auth/refresh` | `refresh_token`，返回新令牌对，旧 refresh token 随即失效 |
 | POST `/auth/logout` | 撤销当前令牌家族 |
 | GET `/help` | 公开的审核时段和申诉说明 |
 | GET `/me` / PATCH `/me` | 本人资料、认证及待办；`account` 含 `username`，可修改 `nickname, avatar_id, bio, interests, skills`。头像 ID 用 `"0"` 清除 |
 | POST `/me/email-bind` | `email, challenge_id, code`，为存量手机号账号绑定邮箱，需先请求 `purpose=bind` 的邮箱验证码；已绑定返回 409 |
-| POST `/me/phone-bind` | `phone, challenge_id, code`，为邮箱账号绑定手机号，需先请求 `purpose=bind` 的短信验证码；已绑定返回 409 |
-| POST `/me/phone-change` | `old, new` 各为 `{phone, challenge_id, code}`，成功后重新登录 |
+| POST `/me/phone-bind` | `phone`，登录后直接绑定手机号，无需验证码，已绑定或号码被占用返回 409 |
+| POST `/me/phone-change` | `phone`，直接提交新手机号，无需验证码，成功后重新登录 |
 | POST `/me/email-change` | `old, new` 各为 `{email, challenge_id, code}`，需先请求 `purpose=change_old` / `change_new` 的邮箱验证码，成功后重新登录 |
 | POST `/me/deletion-request` | `email` 或 `phone` 二选一，另传 `challenge_id, code, confirmed`，立即冻结账号并进入清理流程 |
 | GET `/cities`、`/schools?q=`、`/schools/:id/campuses`、`/categories` | 公共字典 |

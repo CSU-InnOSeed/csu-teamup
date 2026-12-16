@@ -362,17 +362,24 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	}
 	check(hit("GET", student+"/auth/username-availability?username=ab", "", "", nil), 422)
 	bindPhone := "13900001234"
-	bindSent := object(hit("POST", student+"/auth/sms-challenges", mailToken, "", map[string]any{"phone": bindPhone, "purpose": "bind"}), 201)
-	mu.Lock()
-	bindCode := proofs[bindSent["challenge_id"].(string)]
-	mu.Unlock()
-	check(hit("POST", student+"/me/phone-bind", mailToken, "", map[string]any{"phone": bindPhone, "challenge_id": bindSent["challenge_id"], "code": bindCode}), 204)
+	check(hit("POST", student+"/auth/sms-challenges", mailToken, "", map[string]any{"phone": bindPhone, "purpose": "bind"}), 422)
+	check(hit("POST", student+"/me/phone-bind", mailToken, "", map[string]any{"phone": "123"}), 422)
+	check(hit("POST", student+"/me/phone-bind", mailToken, "", map[string]any{"phone": bindPhone}), 204)
 	boundAccount := object(hit("GET", student+"/me", mailToken, "", nil), 200)["account"].(map[string]any)
 	if boundAccount["phone"] != "+86"+bindPhone {
 		t.Fatalf("phone binding did not take effect: %v", boundAccount)
 	}
-	check(hit("POST", student+"/auth/sms-challenges", mailToken, "", map[string]any{"phone": "13900005678", "purpose": "bind"}), 409)
-	check(hit("POST", student+"/me/phone-bind", mailToken, "", map[string]any{"phone": bindPhone, "challenge_id": bindSent["challenge_id"], "code": bindCode}), 409)
+	check(hit("POST", student+"/me/phone-bind", mailToken, "", map[string]any{"phone": "13900005678"}), 409)
+	for _, purpose := range []string{"change_old", "change_new"} {
+		check(hit("POST", student+"/auth/sms-challenges", mailToken, "", map[string]any{"phone": bindPhone, "purpose": purpose}), 422)
+	}
+	check(hit("POST", student+"/me/phone-change", mailToken, "", map[string]any{"phone": "+86" + bindPhone}), 422)
+	check(hit("POST", student+"/me/phone-change", mailToken, "", map[string]any{"phone": "13900005678"}), 204)
+	check(hit("GET", student+"/me", mailToken, "", nil), 401)
+	mailToken = object(hit("POST", student+"/auth/login", "", "", map[string]any{"account": mailAddress, "password": studentPassword}), 200)["access_token"].(string)
+	if object(hit("GET", student+"/me", mailToken, "", nil), 200)["account"].(map[string]any)["phone"] != "+8613900005678" {
+		t.Fatal("phone change did not take effect")
+	}
 
 	clearMailCooldown(mailAddress)
 	deletionSent := object(hit("POST", student+"/auth/email-challenges", mailToken, "", map[string]any{"email": mailAddress, "purpose": "deletion"}), 201)

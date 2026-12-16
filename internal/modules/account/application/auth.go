@@ -287,18 +287,7 @@ func (s *Service) SendSMS(ctx context.Context, user shared.ID, input SMSInput) (
 	switch purpose {
 	case "appeal":
 		user = 0
-	case "bind":
-		if user == 0 {
-			return Challenge{}, shared.ErrAuth
-		}
-		var u domain.User
-		if err := s.DB.WithContext(ctx).Take(&u, "id = ? AND status = 'ACTIVE'", user).Error; err != nil {
-			return Challenge{}, storage.Missing(err)
-		}
-		if u.Phone != nil {
-			return Challenge{}, shared.Problem(409, "phone_already_bound")
-		}
-	case "change_old", "deletion":
+	case "deletion":
 		var u domain.User
 		if user == 0 {
 			return Challenge{}, shared.ErrAuth
@@ -308,10 +297,6 @@ func (s *Service) SendSMS(ctx context.Context, user shared.ID, input SMSInput) (
 		}
 		if u.Phone == nil || *u.Phone != phone {
 			return Challenge{}, shared.ErrInvalid
-		}
-	case "change_new":
-		if user == 0 {
-			return Challenge{}, shared.ErrAuth
 		}
 	default:
 		return Challenge{}, shared.ErrInvalid
@@ -649,42 +634,6 @@ func (s *Service) ChangePassword(ctx context.Context, p domain.Principal, curren
 	})
 }
 
-func (s *Service) ChangePhone(ctx context.Context, p domain.Principal, oldProof, newProof domain.Proof) error {
-	var account domain.User
-	if err := s.DB.WithContext(ctx).Take(&account, "id=? AND status='ACTIVE' AND auth_version=?", p.ID, p.Version).Error; err != nil {
-		return storage.Missing(err)
-	}
-	expected, err := domain.NormalizePhone(oldProof.Phone)
-	if err != nil || account.Phone == nil || *account.Phone != expected {
-		return shared.ErrInvalid
-	}
-	old, err := s.ConsumeSMS(ctx, p.ID, oldProof, "change_old")
-	if err != nil {
-		return err
-	}
-	next, err := s.ConsumeSMS(ctx, p.ID, newProof, "change_new")
-	if err != nil {
-		return err
-	}
-	if old == next {
-		return shared.ErrInvalid
-	}
-	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var u domain.User
-		if err := storage.Lock(tx, &u, p.ID); err != nil {
-			return err
-		}
-		if u.Phone == nil || *u.Phone != old || u.Status != "ACTIVE" || u.AuthVersion != p.Version {
-			return shared.ErrState
-		}
-		return tx.Model(&u).Updates(map[string]any{"phone": next, "auth_version": u.AuthVersion + 1}).Error
-	})
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
-		return shared.Problem(409, "phone_unavailable")
-	}
-	return err
-}
-
 func (s *Service) ChangeEmail(ctx context.Context, p domain.Principal, oldProof, newProof domain.EmailProof) error {
 	var account domain.User
 	if err := s.DB.WithContext(ctx).Take(&account, "id=? AND status='ACTIVE' AND auth_version=?", p.ID, p.Version).Error; err != nil {
@@ -721,15 +670,16 @@ func (s *Service) ChangeEmail(ctx context.Context, p domain.Principal, oldProof,
 	return err
 }
 
-func (s *Service) BindPhone(ctx context.Context, p domain.Principal, proof domain.Proof) error {
-	var account domain.User
-	if err := s.DB.WithContext(ctx).Take(&account, "id=? AND status='ACTIVE' AND auth_version=?", p.ID, p.Version).Error; err != nil {
-		return storage.Missing(err)
-	}
-	if account.Phone != nil {
-		return shared.Problem(409, "phone_already_bound")
-	}
-	phone, err := s.ConsumeSMS(ctx, p.ID, proof, "bind")
+func (s *Service) BindPhone(ctx context.Context, p domain.Principal, input string) error {
+	return s.savePhone(ctx, p, input, false)
+}
+
+func (s *Service) ChangePhone(ctx context.Context, p domain.Principal, input string) error {
+	return s.savePhone(ctx, p, input, true)
+}
+
+func (s *Service) savePhone(ctx context.Context, p domain.Principal, input string, change bool) error {
+	phone, err := domain.NormalizePhone(input)
 	if err != nil {
 		return err
 	}
@@ -738,8 +688,17 @@ func (s *Service) BindPhone(ctx context.Context, p domain.Principal, proof domai
 		if err := storage.Lock(tx, &u, p.ID); err != nil {
 			return err
 		}
-		if u.Phone != nil || u.Status != "ACTIVE" || u.AuthVersion != p.Version {
+		if u.Status != "ACTIVE" || u.AuthVersion != p.Version {
 			return shared.ErrState
+		}
+		if change {
+			if u.Phone == nil || *u.Phone == phone {
+				return shared.ErrInvalid
+			}
+			return tx.Model(&u).Updates(map[string]any{"phone": phone, "auth_version": u.AuthVersion + 1}).Error
+		}
+		if u.Phone != nil {
+			return shared.Problem(409, "phone_already_bound")
 		}
 		return tx.Model(&u).Update("phone", phone).Error
 	})

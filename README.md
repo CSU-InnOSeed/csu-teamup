@@ -33,7 +33,7 @@ docker compose up --build --wait
 curl -f http://127.0.0.1:8080/readyz
 ```
 
-后端默认通过本机 `127.0.0.1:8080` 访问。若端口已被占用，可在 `compose.yaml` 的 `teamup.ports` 中修改宿主机端口。测试学生注册时，Compose 配置使用 `mail.mode: log`，请求注册验证码后运行 `docker compose logs --tail=30 teamup`，按 `challenge_id` 查找 `verification email` 日志中的验证码。注册时设置用户名和密码，之后使用用户名或邮箱加密码登录。测试换绑或绑定手机号时，运行 `docker compose logs --tail=20 sms` 查看短信网关日志。测试管理端时，首次启动后执行下列命令，按提示设置管理员密码。
+后端默认通过本机 `127.0.0.1:8080` 访问。若端口已被占用，可在 `compose.yaml` 的 `teamup.ports` 中修改宿主机端口。测试学生注册时，Compose 配置使用 `mail.mode: log`，请求注册验证码后运行 `docker compose logs --tail=30 teamup`，按 `challenge_id` 查找 `verification email` 日志中的验证码。注册时设置用户名和密码，之后使用用户名或邮箱加密码登录。绑定和换绑手机号均无需验证码，换绑成功后需要重新登录。测试管理端时，首次启动后执行下列命令，按提示设置管理员密码。
 
 ```bash
 docker compose exec teamup /usr/local/bin/teamup -config /app/config.yaml -bootstrap-admin admin

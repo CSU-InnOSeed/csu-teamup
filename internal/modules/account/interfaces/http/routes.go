@@ -129,19 +129,19 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 			transport.Done(c, s.BindEmail(transport.Context(c), transport.Principal(c), in))
 		}
 	})
+	type phoneInput struct {
+		Phone string `json:"phone"`
+	}
 	u.POST("/me/phone-bind", func(c *gin.Context) {
-		in, ok := transport.Body[domain.Proof](c, false)
+		in, ok := transport.Body[phoneInput](c, false)
 		if ok {
-			transport.Done(c, s.BindPhone(transport.Context(c), transport.Principal(c), in))
+			transport.Done(c, s.BindPhone(transport.Context(c), transport.Principal(c), in.Phone))
 		}
 	})
 	u.POST("/me/phone-change", func(c *gin.Context) {
-		in, ok := transport.Body[struct {
-			Old domain.Proof `json:"old"`
-			New domain.Proof `json:"new"`
-		}](c, false)
+		in, ok := transport.Body[phoneInput](c, false)
 		if ok {
-			finishSession(c, s.ChangePhone(transport.Context(c), transport.Principal(c), in.Old, in.New))
+			finishSession(c, s.ChangePhone(transport.Context(c), transport.Principal(c), in.Phone))
 		}
 	})
 	u.POST("/me/email-change", func(c *gin.Context) {
