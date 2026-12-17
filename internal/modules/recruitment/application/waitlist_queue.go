@@ -61,9 +61,24 @@ func (s *Service) promptCaptain(tx *gorm.DB, r domain.Recruitment, available int
 	return s.Notification.Notify(tx, r.OwnerID, "WAITLIST_CHOOSE", v.ID, r.ID)
 }
 
+func (s *Service) reconfirmWait(tx *gorm.DB, w *domain.WaitEntry) error {
+	w.ProposedID = ""
+	w.Status, w.ActionID, w.ExpiresAt, w.OfferedAt = "RECONFIRM", s.ID(), nil, nil
+	w.Version++
+	if err := tx.Save(w).Error; err != nil {
+		return err
+	}
+	return s.Notification.Notify(tx, w.UserID, "WAITLIST_RECONFIRM", w.ActionID, w.RecruitmentID)
+}
+
 // Caller holds the recruitment row lock. Expire first, then reserve in stable
 // order. Do not carry an old offer token across pause, transfer or changed terms.
 func (s *Service) syncQueue(tx *gorm.DB, r domain.Recruitment, change string) error {
+	if len(r.RolePlan) > 0 {
+		if err := closeRoleOffers(tx, r.ID, "INVALIDATED", "id NOT IN (SELECT id FROM active_role_offers WHERE recruitment_id=?)", r.ID); err != nil {
+			return err
+		}
+	}
 	if err := s.allocateQueue(tx, r, change); err != nil {
 		return err
 	}
@@ -104,16 +119,12 @@ func (s *Service) allocateQueue(tx *gorm.DB, r domain.Recruitment, change string
 	for i := range queue {
 		w := &queue[i]
 		if change == "terms" {
-			w.Status, w.ActionID, w.ExpiresAt, w.OfferedAt = "RECONFIRM", s.ID(), nil, nil
-			w.Version++
-			if err := tx.Save(w).Error; err != nil {
-				return err
-			}
-			if err := s.Notification.Notify(tx, w.UserID, "WAITLIST_RECONFIRM", w.ActionID, r.ID); err != nil {
+			if err := s.reconfirmWait(tx, w); err != nil {
 				return err
 			}
 		} else if w.Status == "OFFERED" {
 			if paused || change == "transfer" {
+				w.ProposedID = ""
 				w.Status, w.ActionID, w.OfferedAt, w.ExpiresAt = "WAITING", 0, nil, nil
 				w.Version++
 				if err := tx.Save(w).Error; err != nil {
@@ -137,12 +148,28 @@ func (s *Service) allocateQueue(tx *gorm.DB, r domain.Recruitment, change string
 	if paused || slots == 0 {
 		return s.promptCaptain(tx, r, 0)
 	}
+	available := map[string]int{}
+	if r.JoinMode == "DIRECT" && len(r.RolePlan) > 0 {
+		if err := loadRoles(tx, &r); err != nil {
+			return err
+		}
+		for _, seat := range r.RoleAvailability {
+			available[seat.ID] = seat.Target - seat.ExternalCount - seat.Members - seat.Offered
+		}
+	}
 	for i := range queue {
 		if queue[i].Status != "WAITING" {
 			continue
 		}
 		if r.JoinMode == "APPLICATION" {
 			return s.promptCaptain(tx, r, slots)
+		}
+		if len(r.RolePlan) > 0 {
+			id := queue[i].RoleID
+			if available[id] <= 0 {
+				continue
+			}
+			available[id]--
 		}
 		if err := s.offer(tx, r, &queue[i], t); err != nil {
 			return err

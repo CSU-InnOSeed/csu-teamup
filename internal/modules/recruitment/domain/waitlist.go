@@ -6,6 +6,8 @@ import (
 )
 
 type WaitEntry struct {
+	ProposedID    string     `json:"proposed_id,omitempty" gorm:"not null;default:''"`
+	RoleID        string     `json:"role_id,omitempty" gorm:"not null;default:''"`
 	ID            shared.ID  `gorm:"primaryKey;autoIncrement:false" json:"id,string"`
 	UserID        shared.ID  `gorm:"index" json:"user_id,string"`
 	RecruitmentID shared.ID  `gorm:"index" json:"recruitment_id,string"`
@@ -41,6 +43,13 @@ func (r Recruitment) ConfirmUntil(now time.Time) time.Time {
 }
 
 func (w WaitEntry) Open() bool { return shared.OneOf(w.Status, "WAITING", "OFFERED", "RECONFIRM") }
+
+func (w WaitEntry) OfferedRole() string {
+	if w.ProposedID != "" {
+		return w.ProposedID
+	}
+	return w.RoleID
+}
 
 func (w WaitEntry) CanAccept(action shared.ID, t time.Time) bool {
 	return w.Status == "OFFERED" && action != 0 && action == w.ActionID && w.ExpiresAt != nil && t.Before(*w.ExpiresAt)

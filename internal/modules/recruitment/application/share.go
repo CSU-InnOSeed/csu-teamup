@@ -45,7 +45,15 @@ func (s *Service) Share(ctx context.Context, user, id shared.ID) (map[string]any
 			return nil, err
 		}
 		// Posters show only the next confirmed date, never an obsolete rule.
-		public["sessions"] = slots[:min(len(slots), 1)]
+		public["sessions"] = []domain.Slot{}
+		if len(slots) > 0 {
+			public["sessions"] = []domain.Slot{{StartAt: slots[0].StartAt, EndAt: slots[0].EndAt}}
+			if slots[0].LocationType == "ONLINE" {
+				public["place"] = "线上"
+			} else {
+				public["place"] = r.SchoolName
+			}
+		}
 		delete(public, "start_at")
 		delete(public, "end_at")
 	}

@@ -25,3 +25,11 @@ func MigrateCalendar(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+func MigratePlaces(tx *gorm.DB) error {
+	if err := tx.AutoMigrate(&domain.Occurrence{}); err != nil {
+		return err
+	}
+	return tx.Exec(`UPDATE occurrences AS o SET location=r.location, location_type=r.location_type
+		FROM recruitments r WHERE o.recruitment_id=r.id AND o.location_type=''`).Error
+}

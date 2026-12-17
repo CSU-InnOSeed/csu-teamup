@@ -1,6 +1,7 @@
 package domain
 
 type AccountCounts struct {
+	PendingTotal        int64
 	PendingWaitlist     int64
 	PendingInvitations  int64
 	Owned               int64

@@ -14,6 +14,7 @@ import (
 )
 
 type WaitInput struct {
+	RoleID    string    `json:"role_id"`
 	Version   int       `json:"version"`
 	ConvertID shared.ID `json:"convert_id,string,omitempty"`
 	Role      string    `json:"role"`
@@ -21,6 +22,7 @@ type WaitInput struct {
 }
 
 type WaitDecision struct {
+	RoleID          string    `json:"role_id"`
 	ConfirmConflict bool      `json:"confirm_conflict"`
 	Version         int       `json:"version"`
 	ActionID        shared.ID `json:"action_id,string,omitempty"`
@@ -43,7 +45,7 @@ func (s *Service) waitCapabilities(tx *gorm.DB, r domain.Recruitment, user share
 		ApplicationID shared.ID
 	}
 	err = tx.Raw(`SELECT NOT EXISTS (SELECT 1 FROM memberships WHERE recruitment_id=? AND user_id=? AND (left_at IS NULL OR removed))
- AND NOT EXISTS(SELECT 1 FROM applications WHERE recruitment_id=? AND user_id=? AND status='REJECTED')
+ AND NOT EXISTS(SELECT 1 FROM applications WHERE recruitment_id=? AND user_id=? AND (status='REJECTED' OR (status='PENDING' AND reconfirm)))
  AND NOT EXISTS(SELECT 1 FROM chat_blocks WHERE (blocker_id,blocked_id) IN ((?,?),(?,?))) AS allowed,
  (SELECT id FROM applications WHERE recruitment_id=? AND user_id=? AND status='PENDING') AS application_id`,
 		r.ID, user, r.ID, user, r.OwnerID, user, user, r.OwnerID, r.ID, user).Scan(&result).Error
@@ -97,6 +99,15 @@ func (c Commands) RegisterWait(user, id shared.ID, in WaitInput) (domain.WaitEnt
 		return w, shared.Problem(409, "wait_confirm_application")
 	}
 	fields := domain.CardFields{Role: in.Role, Skills: in.Skills}
+	if len(r.RolePlan) > 0 {
+		name, err := roleSeat(r, in.RoleID, true)
+		if err != nil {
+			return w, err
+		}
+		fields.Role = name
+	} else if in.RoleID != "" {
+		return w, shared.ErrInvalid
+	}
 	if err := fields.Validate(false); err != nil {
 		return w, err
 	}
@@ -105,7 +116,7 @@ func (c Commands) RegisterWait(user, id shared.ID, in WaitInput) (domain.WaitEnt
 		if err := storage.Lock(tx, &a, in.ConvertID); err != nil {
 			return w, err
 		}
-		if a.UserID != user || a.RecruitmentID != id || a.Status != "PENDING" {
+		if a.UserID != user || a.RecruitmentID != id || a.Status != "PENDING" || a.Reconfirm {
 			return w, shared.ErrState
 		}
 		if err := tx.Model(&a).Update("wait_request", "CONVERTED").Error; err != nil {
@@ -116,6 +127,7 @@ func (c Commands) RegisterWait(user, id shared.ID, in WaitInput) (domain.WaitEnt
 		}
 	}
 	w = domain.WaitEntry{ID: s.ID(), UserID: user, RecruitmentID: id, Status: "WAITING", Version: 1, Role: fields.Role, Skills: fields.Skills, CreatedAt: shared.Now()}
+	w.RoleID = in.RoleID
 	if err := tx.Create(&w).Error; err != nil {
 		return w, err
 	}
@@ -222,6 +234,14 @@ func (c Commands) DecideWait(user, id shared.ID, action string, in WaitDecision)
 		if err := s.joinable(tx, &r); err != nil {
 			return w, err
 		}
+		if len(r.RolePlan) > 0 {
+			if in.RoleID != "" && in.RoleID != w.RoleID {
+				w.ProposedID = in.RoleID
+			}
+			if _, err := roleSeat(r, w.OfferedRole(), false); err != nil {
+				return w, err
+			}
+		}
 		if err := s.offer(tx, r, &w, t); err != nil {
 			return w, err
 		}
@@ -229,6 +249,15 @@ func (c Commands) DecideWait(user, id shared.ID, action string, in WaitDecision)
 	case "reconfirm":
 		if w.Status != "RECONFIRM" || w.ActionID != in.ActionID || in.ActionID == 0 {
 			return w, shared.ErrState
+		}
+		if len(r.RolePlan) > 0 {
+			role, ok := r.Role(in.RoleID)
+			if !ok {
+				return w, shared.Problem(409, "role_changed")
+			}
+			w.RoleID, w.Role = role.ID, role.Name
+		} else {
+			w.RoleID = ""
 		}
 		w.Status, w.ActionID = "WAITING", 0
 	case "withdraw":
@@ -248,6 +277,12 @@ func (c Commands) DecideWait(user, id shared.ID, action string, in WaitDecision)
 		if !w.CanAccept(in.ActionID, shared.Now()) || r.MemberCount+r.ExternalCount >= r.Capacity {
 			return w, shared.ErrState
 		}
+		if err := loadRoles(tx, &r); err != nil {
+			return w, err
+		}
+		if len(r.RolePlan) > 0 && in.RoleID != w.OfferedRole() {
+			return w, shared.Problem(409, "role_changed")
+		}
 		w.Status, w.DecidedAt = "ACCEPTED", &t
 	default:
 		return w, shared.ErrInvalid
@@ -260,7 +295,7 @@ func (c Commands) DecideWait(user, id shared.ID, action string, in WaitDecision)
 		if err := filledByWaiter(tx, r.ID, t); err != nil {
 			return w, err
 		}
-		if err := s.addMember(tx, r, user, t); err != nil {
+		if err := s.addMember(tx, r, user, t, w.OfferedRole(), true); err != nil {
 			return w, err
 		}
 		if err := s.Notification.Notify(tx, user, "WAITLIST_JOINED", w.ID, r.ID); err != nil {
@@ -348,7 +383,7 @@ func (s *Service) Waitlist(ctx context.Context, user, team, focus, token shared.
 		}
 		if team != 0 {
 			if r.JoinMode == "DIRECT" {
-				v.Role, v.Skills, v.UserID = "", nil, 0
+				v.RoleID, v.Role, v.Skills, v.UserID = "", "", nil, 0
 			} else {
 				p, err := s.Account.Profile(db, w.UserID)
 				if err != nil {

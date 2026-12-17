@@ -26,9 +26,12 @@ type CalendarTeam struct {
 
 type CalendarItem struct {
 	domain.Occurrence
-	Team     CalendarTeam `json:"team"`
-	Response string       `json:"response"`
-	Editable bool         `json:"editable"`
+	MeetingNote   string       `json:"meeting_note,omitempty"`
+	PreviousPlace string       `json:"previous_location,omitempty"`
+	Reconfirm     bool         `json:"reconfirm,omitempty"`
+	Team          CalendarTeam `json:"team"`
+	Response      string       `json:"response"`
+	Editable      bool         `json:"editable"`
 }
 type CalendarFeed struct {
 	Today   string         `json:"today"`
@@ -36,9 +39,10 @@ type CalendarFeed struct {
 	Undated []CalendarTeam `json:"undated"`
 }
 type RosterMember struct {
-	UserID   shared.ID `json:"user_id,string"`
-	Nickname string    `json:"nickname"`
-	Response string    `json:"response"`
+	Reconfirm bool      `json:"reconfirm,omitempty"`
+	UserID    shared.ID `json:"user_id,string"`
+	Nickname  string    `json:"nickname"`
+	Response  string    `json:"response"`
 }
 type OccurrenceView struct {
 	CalendarItem
@@ -46,12 +50,12 @@ type OccurrenceView struct {
 	External int            `json:"external_count"`
 }
 
-func remainingSlots(db *gorm.DB, r domain.Recruitment, at time.Time) ([]domain.Slot, error) {
-	if r.TimeType != "WEEKLY" {
+func remainingSlots(db *gorm.DB, r domain.Recruitment, at time.Time) ([]PublicSession, error) {
+	if !shared.OneOf(r.TimeType, "WEEKLY", "FIXED") {
 		return nil, nil
 	}
-	slots := []domain.Slot{}
-	err := db.Model(&domain.Occurrence{}).Select("start_at,end_at").Where("recruitment_id=? AND status='SCHEDULED' AND end_at>?", r.ID, at).Order("start_at").Scan(&slots).Error
+	slots := []PublicSession{}
+	err := db.Model(&domain.Occurrence{}).Select("id,start_at,end_at,location_type,location").Where("recruitment_id=? AND status='SCHEDULED' AND end_at>?", r.ID, at).Order("start_at,id").Scan(&slots).Error
 	return slots, err
 }
 
@@ -60,14 +64,20 @@ func calendarTeam(r domain.Recruitment, user shared.ID) CalendarTeam {
 }
 
 func calendarItem(r domain.Recruitment, o domain.Occurrence, user shared.ID, response string, t time.Time) CalendarItem {
-	if response == "" {
+	reconfirm := response == "RECONFIRM"
+	if response == "" || reconfirm {
 		response = "PENDING"
 	}
 	if r.ActivityStatus == "CANCELLED" {
 		o.Status = "CANCELLED"
 	}
-	return CalendarItem{Occurrence: o, Team: calendarTeam(r, user), Response: response, Editable: r.ActivityStatus == "ACTIVE" && o.Status == "SCHEDULED" && o.StartAt.After(t)}
+	team := calendarTeam(r, user)
+	team.Location, team.LocationType = o.Location, o.LocationType
+	return CalendarItem{Occurrence: o, Team: team, Response: response, MeetingNote: o.MeetingNote, PreviousPlace: o.PreviousLocation, Reconfirm: reconfirm, Editable: r.ActivityStatus == "ACTIVE" && o.Status == "SCHEDULED" && o.StartAt.After(t)}
 }
+
+// A previous GOING is a request to reconfirm, never a current attendance.
+const attendanceResponse = `CASE WHEN a.schedule_version=o.version THEN a.status WHEN a.status='GOING' THEN 'RECONFIRM' ELSE 'PENDING' END`
 
 func (s *Service) Calendar(ctx context.Context, user, team shared.ID, day string) (CalendarFeed, error) {
 	db := s.DB.WithContext(ctx)
@@ -112,9 +122,9 @@ func (s *Service) Calendar(ctx context.Context, user, team shared.ID, day string
 		day = today
 	}
 	start, _ := time.ParseInLocation(time.DateOnly, day, shared.Shanghai())
-	q = db.Table("occurrences o").Select("o.*, a.status AS response").
+	q = db.Table("occurrences o").Select("o.*, "+attendanceResponse+" AS response").
 		Joins("JOIN memberships m ON m.recruitment_id=o.recruitment_id AND m.user_id=? AND m.left_at IS NULL", user).
-		Joins("LEFT JOIN attendances a ON a.membership_id=m.id AND a.occurrence_id=o.id AND a.schedule_version=o.version").
+		Joins("LEFT JOIN attendances a ON a.membership_id=m.id AND a.occurrence_id=o.id").
 		Where("o.recruitment_id IN ? AND o.end_at>? AND o.end_at>m.joined_at AND o.status<>'SUPERSEDED'", ids, start)
 	if onlyDay {
 		q = q.Where("o.start_at<?", start.AddDate(0, 0, 1))
@@ -150,17 +160,24 @@ func (s *Service) Occurrence(ctx context.Context, user, id shared.ID) (Occurrenc
 		return result, err
 	}
 	var response string
-	if err := db.Model(&domain.Attendance{}).Select("status").Where("membership_id=? AND occurrence_id=? AND schedule_version=?", m.ID, id, o.Version).Scan(&response).Error; err != nil {
+	if err := db.Table("occurrences o").Select(attendanceResponse+" AS response").Joins("LEFT JOIN attendances a ON a.occurrence_id=o.id AND a.membership_id=?", m.ID).Where("o.id=?", id).Scan(&response).Error; err != nil {
 		return result, err
 	}
 	result.CalendarItem = calendarItem(r, o, user, response, shared.Now())
 	if r.OwnerID == user {
 		result.External = r.ExternalCount
-		err = db.Table("memberships m").Select("m.user_id,u.nickname,COALESCE(a.status,'PENDING') AS response").
+		err = db.Table("memberships m").Select("m.user_id,u.nickname,"+attendanceResponse+" AS response").
 			Joins("JOIN users u ON u.id=m.user_id").
-			Joins("LEFT JOIN attendances a ON a.occurrence_id=? AND a.membership_id=m.id AND a.schedule_version=?", id, o.Version).
+			Joins("JOIN occurrences o ON o.id=?", id).
+			Joins("LEFT JOIN attendances a ON a.occurrence_id=o.id AND a.membership_id=m.id").
 			Where("m.recruitment_id=? AND m.left_at IS NULL AND m.joined_at<?", r.ID, o.EndAt).
 			Order("m.joined_at,m.id").Scan(&result.Roster).Error
+		for i := range result.Roster {
+			if result.Roster[i].Response == "RECONFIRM" {
+				result.Roster[i].Reconfirm = true
+				result.Roster[i].Response = "PENDING"
+			}
+		}
 	}
 	return result, err
 }

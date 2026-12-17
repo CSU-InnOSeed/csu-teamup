@@ -55,6 +55,8 @@ func (f *CardFields) Validate(publish bool) error {
 }
 
 type Invitation struct {
+	RoleID        string     `json:"role_id,omitempty" gorm:"not null;default:''"`
+	TermsVersion  int        `json:"-" gorm:"not null;default:1"`
 	ID            shared.ID  `json:"id,string" gorm:"primaryKey;autoIncrement:false"`
 	RecruitmentID shared.ID  `json:"recruitment_id,string" gorm:"index"`
 	OwnerID       shared.ID  `json:"owner_id,string" gorm:"index"`
@@ -67,3 +69,5 @@ type Invitation struct {
 	CreatedAt     time.Time  `json:"created_at"`
 	DecidedAt     *time.Time `json:"decided_at,omitempty"`
 }
+
+func ContainsContact(value string) bool { return contactPattern.MatchString(value) }

@@ -15,6 +15,7 @@ import (
 )
 
 type InviteInput struct {
+	RoleID  string    `json:"role_id"`
 	UserID  shared.ID `json:"user_id,string"`
 	Role    string    `json:"role"`
 	Message string    `json:"message"`
@@ -22,10 +23,11 @@ type InviteInput struct {
 }
 
 type InviteOption struct {
-	WaitID        shared.ID    `json:"wait_id,string,omitempty"`
-	Team          *TeamSummary `json:"team"`
-	ExpiresAt     time.Time    `json:"expires_at"`
-	ApplicationID shared.ID    `json:"application_id,string,omitempty"`
+	Terms         *AdmissionReview `json:"terms,omitempty"`
+	WaitID        shared.ID        `json:"wait_id,string,omitempty"`
+	Team          *TeamSummary     `json:"team"`
+	ExpiresAt     time.Time        `json:"expires_at"`
+	ApplicationID shared.ID        `json:"application_id,string,omitempty"`
 }
 
 func expireInvites(tx *gorm.DB, where string, args ...any) error {
@@ -103,6 +105,12 @@ func (s *Service) InviteOptions(ctx context.Context, user, peer shared.ID) ([]In
 			}
 			return nil, err
 		}
+		if v.ApplicationID == 0 && v.WaitID == 0 {
+			v.Terms, err = s.admissionReview(db, r, 0, 0, r.TermsVersion)
+			if err != nil {
+				return nil, err
+			}
+		}
 		out = append(out, v)
 	}
 	return out, nil
@@ -129,6 +137,18 @@ func (c Commands) Invite(user, id shared.ID, in InviteInput) (domain.Invitation,
 		return x, shared.ErrMissing
 	}
 	in.Role, in.Message = strings.TrimSpace(in.Role), strings.TrimSpace(in.Message)
+	if len(r.RolePlan) > 0 {
+		if err := loadRoles(tx, &r); err != nil {
+			return x, err
+		}
+		name, err := roleSeat(r, in.RoleID, false)
+		if err != nil {
+			return x, err
+		}
+		in.Role = name
+	} else if in.RoleID != "" {
+		return x, shared.ErrInvalid
+	}
 	if !shared.ValidLength(in.Role, 1, 30) || !shared.ValidLength(in.Message, 0, 200) {
 		return x, shared.ErrInvalid
 	}
@@ -145,7 +165,8 @@ func (c Commands) Invite(user, id shared.ID, in InviteInput) (domain.Invitation,
 	if option.ApplicationID != 0 {
 		return x, shared.Problem(409, "application_pending")
 	}
-	x = domain.Invitation{ID: s.ID(), OwnerID: user, UserID: in.UserID, RecruitmentID: id, Role: in.Role, Message: in.Message, Status: "PENDING", ExpiresAt: option.ExpiresAt, CreatedAt: shared.Now()}
+	x = domain.Invitation{ID: s.ID(), OwnerID: user, UserID: in.UserID, RecruitmentID: id, Role: in.Role, Message: in.Message, Status: "PENDING", ExpiresAt: option.ExpiresAt, CreatedAt: shared.Now(), TermsVersion: r.TermsVersion}
+	x.RoleID = in.RoleID
 	if err := tx.Create(&x).Error; err != nil {
 		return x, err
 	}
@@ -154,8 +175,13 @@ func (c Commands) Invite(user, id shared.ID, in InviteInput) (domain.Invitation,
 
 type InvitationView struct {
 	domain.Invitation
-	Team *TeamSummary `json:"team,omitempty"`
-	Peer string       `json:"peer,omitempty"`
+	ServerTime time.Time        `json:"server_time"`
+	Terms      *AdmissionReview `json:"terms,omitempty"`
+	CanWait    bool             `json:"can_wait"`
+	Next       *PublicSession   `json:"next,omitempty"`
+	CanContact bool             `json:"can_contact"`
+	Team       *TeamSummary     `json:"team,omitempty"`
+	Peer       string           `json:"peer,omitempty"`
 }
 
 func (s *Service) Invitations(ctx context.Context, user shared.ID, sent bool, focus shared.ID, limit, offset int) ([]InvitationView, error) {
@@ -185,7 +211,7 @@ func (s *Service) Invitations(ctx context.Context, user shared.ID, sent bool, fo
 				x.Status = "INVALIDATED"
 			}
 		}
-		v := InvitationView{Invitation: x}
+		v := InvitationView{Invitation: x, ServerTime: shared.Now()}
 		peer := x.OwnerID
 		if sent {
 			peer = x.UserID
@@ -194,11 +220,24 @@ func (s *Service) Invitations(ctx context.Context, user shared.ID, sent bool, fo
 		if err != nil {
 			return nil, err
 		}
-		r, _, err := s.Readable(db, user, x.RecruitmentID)
+		r, membership, err := s.Readable(db, user, x.RecruitmentID)
 		if err != nil && !errors.Is(err, shared.ErrMissing) {
 			return nil, err
 		}
-		if err == nil && !blocked && x.Status != "INVALIDATED" {
+		// A withdrawal, transfer or hidden card also revokes the historical
+		// summary. Acceptance uses the student's current membership instead.
+		allowed := err == nil && !blocked && x.OwnerID == r.OwnerID && r.ActivityStatus == "ACTIVE" && x.Status != "INVALIDATED" && x.Status != "WITHDRAWN"
+		if allowed && x.Status != "PENDING" {
+			if !sent && x.Status == "ACCEPTED" {
+				allowed = membership.ID != 0
+			} else {
+				allowed, err = visibleCard(db, x.OwnerID, x.UserID)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+		if allowed {
 			state, err := s.effectiveState(db, &r, shared.Now())
 			if err != nil {
 				return nil, err
@@ -209,18 +248,66 @@ func (s *Service) Invitations(ctx context.Context, user shared.ID, sent bool, fo
 				return nil, err
 			}
 			v.Peer = p.Nickname
+			switch {
+			case x.Status == "PENDING":
+				var reviewer shared.ID
+				if !sent {
+					reviewer = user
+				}
+				// Keep decline available if a particular arrangement or conflict
+				// cannot be read. Admission still requires a fresh review below.
+				v.Terms, err = s.admissionReview(db, r, reviewer, x.ID, x.TermsVersion)
+				if err != nil {
+					v.Terms = nil
+				}
+			case !sent && x.Status == "FULL":
+				var cap Capabilities
+				if err := s.waitCapabilities(db, r, user, state, &cap); err != nil {
+					return nil, err
+				}
+				v.CanWait = cap.CanWait
+			case !sent && x.Status == "ACCEPTED":
+				arr, err := arrangement(db, r)
+				if err != nil {
+					return nil, err
+				}
+				if len(arr.Sessions) > 0 {
+					v.Next = &arr.Sessions[0]
+				}
+				i, err := s.Campus.Identity(db, user)
+				if err != nil {
+					return nil, err
+				}
+				v.CanContact = i.Valid(shared.Now())
+			}
 		} else {
 			v.Role, v.Message = "", ""
+			if v.Status == "PENDING" {
+				v.Status = "INVALIDATED"
+			}
 		}
 		out = append(out, v)
 	}
 	return out, nil
 }
 
-func (c Commands) DecideInvitation(user, id shared.ID, action string, confirmConflict bool) (domain.Invitation, error) {
+// Serialize a student's invitation and role confirmations before locking a
+// team. Conflict checks then see the last committed membership. Negative keys
+// are separate from the positive migration/identity locks. Locking a user row
+// would block foreign-key checks in transactions that already hold a team.
+func lockStudentConfirmation(tx *gorm.DB, user shared.ID) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(?)", -int64(user)).Error
+}
+
+func (c Commands) DecideInvitation(user, id shared.ID, action string, in AdmissionConsent) (domain.Invitation, error) {
 	s, tx := c.service, c.tx
 	var x domain.Invitation
 	var r domain.Recruitment
+	if action == "accept" {
+		if err := lockStudentConfirmation(tx, user); err != nil {
+			return x, err
+		}
+	}
 	if err := tx.Select("recruitment_id").Take(&x, "id=?", id).Error; err != nil {
 		return x, storage.Missing(err)
 	}
@@ -264,6 +351,9 @@ func (c Commands) DecideInvitation(user, id shared.ID, action string, confirmCon
 	case "decline":
 		return finish("DECLINED", "INVITATION_DECLINED", x.OwnerID)
 	case "accept":
+		if in.RoleID != "" && in.RoleID != x.RoleID {
+			return x, shared.Problem(409, "role_changed")
+		}
 		if err := s.eligibility(tx, r, user); err != nil {
 			return x, err
 		}
@@ -275,10 +365,18 @@ func (c Commands) DecideInvitation(user, id shared.ID, action string, confirmCon
 		} else if err != nil {
 			return x, err
 		}
-		if err := acknowledgeOverlap(tx, user, r.ID, confirmConflict); err != nil {
+		review, err := s.admissionReview(tx, r, user, id, x.TermsVersion)
+		if err != nil {
 			return x, err
 		}
-		if err := s.addMember(tx, r, user, now); err != nil {
+		if err := review.verify(in, true); err != nil {
+			return x, err
+		}
+		now = shared.Now()
+		if !now.Before(x.ExpiresAt) || !now.Before(r.Deadline) {
+			return finish("INVALIDATED", "", 0)
+		}
+		if err := s.addMember(tx, r, user, now, x.RoleID, false); err != nil {
 			return x, err
 		}
 		if err := s.Notification.Notify(tx, user, "INVITATION_JOINED", id, r.ID); err != nil {
@@ -292,7 +390,7 @@ func (c Commands) DecideInvitation(user, id shared.ID, action string, confirmCon
 
 func (s *Service) EligibleMail(tx *gorm.DB, j notify.MailTask, now time.Time) (bool, error) {
 	switch j.Kind {
-	case "ACTIVITY_START", "OCCURRENCE_CANCELLED", "OCCURRENCE_CHANGED":
+	case "ACTIVITY_START", "OCCURRENCE_CANCELLED", "OCCURRENCE_CHANGED", "OCCURRENCE_MOVED":
 		return s.calendarMail(tx, j, now)
 	case "FAVORITE_LOW", "FAVORITE_OPEN", "FAVORITE_DEADLINE":
 		return s.validFavoriteMail(tx, j, now)

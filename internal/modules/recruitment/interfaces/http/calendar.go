@@ -51,6 +51,16 @@ func registerCalendar(u *gin.RouterGroup, s *app.Service) {
 			command(s, c, 204, id, in, func(team app.Commands) (any, error) { return nil, team.Attendance(transport.Actor(c), id, in) })
 		}
 	})
+	for _, action := range []string{"preview-location", "location"} {
+		u.POST("/occurrences/:id/"+action, transport.ParameterIDs("id"), func(c *gin.Context) {
+			id := transport.IDParam(c, "id")
+			if in, ok := transport.Body[app.PlaceInput](c, false); ok {
+				command(s, c, 200, id, in, func(team app.Commands) (any, error) {
+					return team.ChangePlace(transport.Actor(c), id, in, action == "preview-location")
+				})
+			}
+		})
+	}
 	for _, action := range []string{"cancel", "reschedule"} {
 		u.POST("/occurrences/:id/"+action, transport.ParameterIDs("id"), func(c *gin.Context) {
 			id := transport.IDParam(c, "id")

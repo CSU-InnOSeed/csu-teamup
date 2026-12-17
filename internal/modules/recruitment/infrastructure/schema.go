@@ -17,6 +17,13 @@ func MigrateFollowing(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.Favorite{}, &domain.FavoriteEvent{}, &domain.Subscription{}, &domain.SubscriptionMatch{})
 }
 
+func MigrateSearch(tx *gorm.DB) error {
+	if err := tx.AutoMigrate(&domain.Subscription{}, &domain.DiscoveryResume{}); err != nil {
+		return err
+	}
+	return migrateSubscriptionScopes(tx)
+}
+
 func MigrateResumes(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.ResumeIntent{})
 }

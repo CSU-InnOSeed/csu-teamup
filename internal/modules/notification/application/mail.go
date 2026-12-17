@@ -109,7 +109,7 @@ var templates = map[string]string{
 	"INVITATION_JOINED": "你已接受邀请并加入队伍", "WAITLIST_JOINED": "候补成功，你已加入队伍",
 	"APPLICATION_PENDING": "有新的加入申请", "APPLICATION_NUDGE": "有申请等待处理", "CHAT_UNREAD": "你有未读私聊",
 	"ACTIVITY_RESCHEDULED": "活动时间已变更", "RECRUITMENT_CANCEL": "活动已取消",
-	"OCCURRENCE_CHANGED": "活动场次已改期", "OCCURRENCE_CANCELLED": "活动场次已取消",
+	"OCCURRENCE_CHANGED": "活动场次已改期", "OCCURRENCE_CANCELLED": "活动场次已取消", "OCCURRENCE_MOVED": "场次地点已变更，请核对活动安排",
 	"INVITATION_PENDING": "收到组队邀请", "WAITLIST_OFFER": "有候补名额等待确认",
 	"FAVORITE_DEADLINE": "收藏的招募即将截止", "FAVORITE_OPEN": "收藏的队伍又有名额了",
 	"FAVORITE_LOW": "收藏的队伍只剩一个名额", "SUBSCRIPTION_MATCH": "有符合你订阅条件的新招募",
@@ -135,7 +135,7 @@ func mailPath(j domain.MailTask) string {
 		return "/me/invitations?focus=" + shared.Number(j.Reference)
 	case "WAITLIST_OFFER":
 		return "/me/applications?tab=waitlist&action=" + shared.Number(j.Reference)
-	case "ACTIVITY_START", "OCCURRENCE_CHANGED", "OCCURRENCE_CANCELLED":
+	case "ACTIVITY_START", "OCCURRENCE_CHANGED", "OCCURRENCE_CANCELLED", "OCCURRENCE_MOVED":
 		return "/me/calendar?focus=" + shared.Number(j.Reference)
 	}
 	return team
@@ -152,7 +152,7 @@ func pendingDigest(tx *gorm.DB, j *domain.MailTask, now time.Time) (string, erro
 	}
 	err := tx.Raw(`WITH pending AS (
  SELECT a.id, a.user_id FROM applications a JOIN recruitments r ON r.id=a.recruitment_id
- WHERE r.owner_id=? AND r.id=? AND a.status='PENDING' AND r.activity_status='ACTIVE'
+ WHERE r.owner_id=? AND r.id=? AND a.status='PENDING' AND NOT a.reconfirm AND r.activity_status='ACTIVE'
  AND r.moderation_status='NORMAL' AND r.recruit_status<>'CLOSED' AND r.deadline>?)
  SELECT (SELECT count(*) FROM pending) AS total, n.reference AS focus
  FROM notifications n JOIN pending p ON p.id=n.reference

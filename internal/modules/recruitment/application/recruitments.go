@@ -18,6 +18,7 @@ import (
 )
 
 type RecruitInput struct {
+	ContactMode string `json:"contact_mode,omitempty"`
 	domain.RecruitmentFields
 	Category       string         `json:"category"`
 	JoinMode       string         `json:"join_mode"`
@@ -27,6 +28,7 @@ type RecruitInput struct {
 	DraftID        shared.ID      `json:"draft_id,string,omitempty"`
 	DraftVersion   int            `json:"draft_version,omitempty"`
 	ConfirmChanges bool           `json:"confirm_changes,omitempty"`
+	PreviewToken   string         `json:"preview_token,omitempty"`
 }
 
 func (s *Service) prepareRecruitment(tx *gorm.DB, user shared.ID, in RecruitInput) (domain.Recruitment, error) {
@@ -59,7 +61,11 @@ func (s *Service) prepareRecruitment(tx *gorm.DB, user shared.ID, in RecruitInpu
 	if in.JoinMode == "" {
 		in.JoinMode = "APPLICATION"
 	}
-	if !shared.OneOf(in.JoinMode, "APPLICATION", "DIRECT") || len(in.Assets) > 3 || len(in.Contacts) == 0 || in.Capacity <= 1+in.ExternalCount {
+	contactMode, err := contactChoice(in.ContactMode, in.Contacts)
+	if err != nil {
+		return domain.Recruitment{}, err
+	}
+	if !shared.OneOf(in.JoinMode, "APPLICATION", "DIRECT") || len(in.Assets) > 3 || in.Capacity <= 1+in.ExternalCount {
 		return domain.Recruitment{}, shared.ErrInvalid
 	}
 	var category campusdomain.Category
@@ -77,12 +83,15 @@ func (s *Service) prepareRecruitment(tx *gorm.DB, user shared.ID, in RecruitInpu
 	if err := in.RecruitmentFields.Validate(in.Category, t, time.Time{}, shared.Now(), 1); err != nil {
 		return domain.Recruitment{}, err
 	}
+	if err := in.ValidateRoles(in.Category, 1, nil, 1); err != nil {
+		return domain.Recruitment{}, err
+	}
 	var names struct{ SchoolName, CampusName, CityName string }
 	if err := tx.Raw("SELECT schools.name school_name,campuses.name campus_name,cities.name city_name FROM schools, campuses, cities WHERE schools.id=? AND campuses.id=? AND cities.id=?", i.SchoolID, i.CampusID, i.CityID).Scan(&names).Error; err != nil {
 		return domain.Recruitment{}, err
 	}
 	r := domain.Recruitment{ID: s.ID(), OwnerID: user, PublisherID: user, CapacityLimit: p.MaxCapacity, Category: in.Category, JoinMode: in.JoinMode, SchoolID: i.SchoolID, CampusID: i.CampusID, CityID: i.CityID,
-		SchoolName: names.SchoolName, CampusName: names.CampusName, CityName: names.CityName, VerificationID: i.VerificationID,
+		SchoolName: names.SchoolName, CampusName: names.CampusName, CityName: names.CityName, VerificationID: i.VerificationID, ContactMode: contactMode,
 		RecruitmentFields: in.RecruitmentFields, RecruitStatus: "OPEN", ActivityStatus: "ACTIVE", ModerationStatus: "NORMAL", Version: 1, MemberCount: 1, CreatedAt: t}
 	return r, nil
 }
@@ -100,7 +109,7 @@ func (c Commands) Publish(user shared.ID, in RecruitInput) (domain.Recruitment, 
 	if err := s.plan(tx, r, nil); err != nil {
 		return r, err
 	}
-	if err := tx.Create(&domain.Membership{ID: s.ID(), RecruitmentID: r.ID, UserID: user, Role: "OWNER", JoinedAt: t}).Error; err != nil {
+	if err := tx.Create(&domain.Membership{ID: s.ID(), RecruitmentID: r.ID, UserID: user, Role: "OWNER", RoleID: r.OwnerRole(), JoinedAt: t}).Error; err != nil {
 		return r, err
 	}
 	ids, err := shared.ParseIDs(in.Assets)
@@ -194,6 +203,8 @@ func (r *Service) ContactAccess(tx *gorm.DB, user, id shared.ID) (domain.Recruit
 }
 
 type Browse struct {
+	Fee, Sort, PageToken                              string
+	Evening, HideConflicts, Legacy                    bool
 	User, School, Campus, City, PreferredCity, Cursor shared.ID
 	Scope, Category, Keyword, Location, Mode, Time    string
 	IncludeFull                                       bool
@@ -202,7 +213,7 @@ type Browse struct {
 
 type Feed struct {
 	Items      []RecruitmentView `json:"items"`
-	NextCursor shared.ID         `json:"next_cursor,string,omitempty"`
+	NextCursor string            `json:"next_cursor,omitempty"`
 }
 
 // Keep search, sharing of filters and new-publish matching on one predicate.
@@ -236,7 +247,7 @@ func browseQuery(db *gorm.DB, p Browse, i campusdomain.Identity, t time.Time) (*
 	if p.Category != "" {
 		q = q.Where("category=?", p.Category)
 	}
-	if p.Location != "" {
+	if p.Legacy && p.Location != "" {
 		q = q.Where("location_type=?", p.Location)
 	}
 	if p.Mode != "" {
@@ -245,6 +256,9 @@ func browseQuery(db *gorm.DB, p Browse, i campusdomain.Identity, t time.Time) (*
 	if !p.IncludeFull {
 		q = q.Where("EXISTS (SELECT 1 FROM team_availability t WHERE t.id=recruitments.id AND t.remaining>0)")
 	}
+	if !p.Legacy {
+		return filterSessions(q, p, t)
+	}
 	if keyword := strings.TrimSpace(p.Keyword); keyword != "" {
 		if !shared.ValidLength(keyword, 1, 50) {
 			return nil, shared.ErrInvalid
@@ -252,7 +266,8 @@ func browseQuery(db *gorm.DB, p Browse, i campusdomain.Identity, t time.Time) (*
 		token := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(keyword) + "%"
 		q = q.Where(`(title ILIKE ? ESCAPE '!' OR description ILIKE ? ESCAPE '!' OR COALESCE(tags::text,'') ILIKE ? ESCAPE '!'
 			OR EXISTS (SELECT 1 FROM jsonb_each_text(NULLIF(extra, 'null'::jsonb)) AS field
-				WHERE field.value ILIKE ? ESCAPE '!'))`, token, token, token, token)
+				WHERE (field.key NOT IN ('role','skills') OR COALESCE(jsonb_array_length(NULLIF(recruitments.role_plan,'null'::jsonb)),0)=0)
+				AND field.value ILIKE ? ESCAPE '!'))`, token, token, token, token)
 	}
 	switch p.Time {
 	case "":
@@ -285,6 +300,12 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 	if err != nil {
 		return Feed{}, err
 	}
+	if advancedSearch(p) {
+		return s.searchPage(db, q, p, i, t)
+	}
+	if p.PageToken != "" {
+		return Feed{}, shared.ErrInvalid
+	}
 	if p.PreferredCity != 0 {
 		const cityRank = "CASE WHEN city_id=? THEN 1 ELSE 0 END"
 		if p.Cursor != 0 {
@@ -311,7 +332,7 @@ func (s *Service) Discover(ctx context.Context, p Browse) (Feed, error) {
 	}
 	result := Feed{Items: make([]RecruitmentView, 0, len(rows))}
 	if len(rows) > limit {
-		result.NextCursor = rows[limit-1].ID
+		result.NextCursor = shared.Number(rows[limit-1].ID)
 		rows = rows[:limit]
 	}
 	for _, r := range rows {
@@ -341,8 +362,12 @@ type Capabilities struct {
 }
 
 type RecruitmentView struct {
-	Sessions  []domain.Slot `json:"sessions"`
-	Favorited bool          `json:"favorited"`
+	RoleOffer    *RoleOfferView  `json:"role_offer,omitempty"`
+	Matched      *PublicSession  `json:"matched_session,omitempty"`
+	Conflicting  int             `json:"conflicting_count,omitempty"`
+	MatchReasons []string        `json:"match_reasons,omitempty"`
+	Sessions     []PublicSession `json:"sessions"`
+	Favorited    bool            `json:"favorited"`
 	domain.Recruitment
 	Status       string                `json:"status"`
 	Confirmed    int                   `json:"confirmed_count"`
@@ -353,6 +378,9 @@ type RecruitmentView struct {
 }
 
 func (s *Service) effectiveState(tx *gorm.DB, r *domain.Recruitment, t time.Time) (string, error) {
+	if err := loadRoles(tx, r); err != nil {
+		return "", err
+	}
 	if err := tx.Table("team_availability").Select("reserved").Where("id=?", r.ID).Scan(&r.Reserved).Error; err != nil {
 		return "", err
 	}
@@ -464,14 +492,18 @@ func (s *Service) Recruitment(ctx context.Context, user, id shared.ID) (Recruitm
 	if err != nil {
 		return RecruitmentView{}, err
 	}
-	return s.recruitmentView(db, r, user, i, m)
+	v, err := s.recruitmentView(db, r, user, i, m)
+	if err == nil && len(r.RolePlan) > 0 && user != 0 && user != r.OwnerID && r.ActivityStatus == "ACTIVE" {
+		v.RoleOffer, err = s.roleOffer(db, r, user, user, 0, m.ID)
+	}
+	return v, err
 }
 
 func sameTime(a, b *time.Time) bool {
 	return a == nil && b == nil || a != nil && b != nil && a.Equal(*b)
 }
 
-func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.Recruitment, error) {
+func (c Commands) prepareEdit(user, id shared.ID, in *RecruitInput) (domain.Recruitment, error) {
 	s, tx := c.service, c.tx
 	var r domain.Recruitment
 	if err := storage.Lock(tx, &r, id); err != nil {
@@ -493,44 +525,112 @@ func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.R
 		len(in.Contacts) > 0 || in.DraftID != 0 {
 		return r, shared.ErrInvalid
 	}
-	if err := in.RecruitmentFields.Validate(r.Category, r.CreatedAt, r.Deadline, shared.Now(), r.MemberCount); err != nil {
+	// The preview reports the exact capacity floor including valid holds.
+	if err := in.RecruitmentFields.Validate(r.Category, r.CreatedAt, r.Deadline, shared.Now(), 0); err != nil {
+		return r, err
+	}
+	if err := c.prepareRoles(&r, &in.RecruitmentFields); err != nil {
 		return r, err
 	}
 	next := in.RecruitmentFields
+	if (r.Location != next.Location || r.LocationType != next.LocationType) && shared.OneOf(r.TimeType, "FIXED", "WEEKLY") {
+		var scheduled int64
+		if err := tx.Model(&domain.Occurrence{}).Where("recruitment_id=? AND status='SCHEDULED' AND end_at>?", id, shared.Now()).Count(&scheduled).Error; err != nil {
+			return r, err
+		}
+		if scheduled > 0 {
+			return r, shared.Problem(409, "use_occurrence_location")
+		}
+	}
 	if next.Capacity > r.CapacityLimit {
 		return r, shared.ErrInvalid
 	}
 	if r.RecruitStatus == "CLOSED" && !next.Deadline.Equal(r.Deadline) {
 		return r, shared.ErrState
 	}
-	if err := s.syncQueue(tx, r, ""); err != nil {
-		return r, err
-	}
-	if _, err := s.effectiveState(tx, &r, shared.Now()); err != nil {
-		return r, err
-	}
-	if next.Capacity < next.ExternalCount+r.MemberCount+r.Reserved {
-		return r, shared.Problem(409, "reserved_capacity")
-	}
-	rescheduled := !sameTime(r.StartAt, next.StartAt) || !sameTime(r.EndAt, next.EndAt) ||
-		r.TimeType != next.TimeType || r.TimeNote != next.TimeNote || r.Weekday != next.Weekday || r.RepeatUntil != next.RepeatUntil
 	if next.TimeType == "WEEKLY" && (r.TimeType != "WEEKLY" || !sameTime(r.StartAt, next.StartAt)) && !next.StartAt.After(shared.Now()) {
 		return r, shared.Problem(422, "weekly_start_past")
 	}
-	termsChanged := rescheduled || r.Location != next.Location ||
-		r.LocationType != next.LocationType || r.FeeType != next.FeeType || r.FeeNote != next.FeeNote ||
-		r.Requirements != next.Requirements
-	critical := termsChanged || r.Capacity != next.Capacity
-	scopeChanged := r.Visibility != next.Visibility
-	if (critical || scopeChanged) && !in.ConfirmChanges {
-		return r, shared.Problem(409, "confirmation_required")
+	return r, nil
+}
+
+func changedTerms(r domain.Recruitment, next domain.RecruitmentFields) string {
+	var fields []string
+	if !sameTime(r.StartAt, next.StartAt) || !sameTime(r.EndAt, next.EndAt) ||
+		r.TimeType != next.TimeType || r.TimeNote != next.TimeNote || r.Weekday != next.Weekday || r.RepeatUntil != next.RepeatUntil {
+		fields = append(fields, "时间")
 	}
+	if r.Location != next.Location || r.LocationType != next.LocationType {
+		fields = append(fields, "地点")
+	}
+	if r.FeeType != next.FeeType || r.FeeNote != next.FeeNote {
+		fields = append(fields, "费用")
+	}
+	if r.Requirements != next.Requirements {
+		fields = append(fields, "参与要求")
+	}
+	if roleTermsChanged(r.RecruitmentFields, next) {
+		fields = append(fields, "岗位分工")
+	}
+	return strings.Join(fields, "、")
+}
+
+func (c Commands) PreviewEdit(user, id shared.ID, in RecruitInput) (AdmissionImpact, error) {
+	r, err := c.prepareEdit(user, id, &in)
+	if err != nil {
+		return AdmissionImpact{}, err
+	}
+	return c.editImpact(r, in.RecruitmentFields)
+}
+
+func (c Commands) editImpact(r domain.Recruitment, next domain.RecruitmentFields) (AdmissionImpact, error) {
+	impact, err := c.service.admissionImpact(c.tx, r, next, changedTerms(r, next) != "")
+	impact.Before = &editFields{RecruitmentFields: r.RecruitmentFields, JoinMode: r.JoinMode}
+	impact.After = &editFields{RecruitmentFields: next, JoinMode: r.JoinMode}
+	return impact, err
+}
+
+type EditConflict struct {
+	Code    string          `json:"code"`
+	Preview AdmissionImpact `json:"preview"`
+}
+
+func (e *EditConflict) Error() string { return e.Code }
+
+func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.Recruitment, error) {
+	s, tx := c.service, c.tx
+	r, err := c.prepareEdit(user, id, &in)
+	if err != nil {
+		return r, err
+	}
+	next := in.RecruitmentFields
+	impact, err := c.editImpact(r, next)
+	if err != nil {
+		return r, err
+	}
+	if next.Capacity < impact.Minimum {
+		return r, &EditConflict{"reserved_capacity", impact}
+	}
+	if in.PreviewToken != impact.Token {
+		return r, &EditConflict{"preview_changed", impact}
+	}
+	changed := changedTerms(r, next)
+	rescheduled := strings.Contains(changed, "时间")
 	if !shared.Now().Before(r.Deadline) {
 		if err := s.invalidateApplications(tx, r.ID, "deadline_passed", nil); err != nil {
 			return r, err
 		}
+		if err := s.syncQueue(tx, r, ""); err != nil {
+			return r, err
+		}
+		impact.rows = nil
 	}
 	previous := r.RecruitmentFields
+	if previous.OwnerRole() != next.OwnerRole() {
+		if err := tx.Model(&domain.Membership{}).Where("recruitment_id=? AND user_id=? AND left_at IS NULL", r.ID, user).Update("role_id", next.OwnerRole()).Error; err != nil {
+			return r, err
+		}
+	}
 	r.RecruitmentFields = next
 	r.Version++
 	if in.Assets != nil {
@@ -545,35 +645,26 @@ func (c Commands) EditRecruitment(user, id shared.ID, in RecruitInput) (domain.R
 	if err := tx.Save(&r).Error; err != nil {
 		return r, err
 	}
-	if critical {
+	if impact.Critical {
 		if rescheduled {
 			if err := s.plan(tx, r, &previous); err != nil {
 				return r, err
 			}
 		}
-		if err := s.invalidateApplications(tx, r.ID, "recruitment_changed", nil); err != nil {
+		if err := s.reconfirmAdmissions(tx, r, impact, changed); err != nil {
 			return r, err
 		}
+		r.TermsVersion++
 		kind := "RECRUITMENT_CHANGED"
 		if rescheduled {
 			kind = "ACTIVITY_RESCHEDULED"
 		}
-		if err := s.notifyMembers(tx, r, kind, r.ID); err != nil {
+		// The notification already carries the team ID. Use the previous
+		// terms version to identify this exact revision within that team.
+		if err := s.notifyMembers(tx, r, kind, shared.ID(r.TermsVersion-1)); err != nil {
 			return r, err
 		}
-	} else if scopeChanged {
-		if err := s.invalidateApplications(tx, r.ID, "visibility_changed", func(a domain.Application) (bool, error) {
-			i, err := s.Campus.Identity(tx, a.UserID)
-			return !scopeAllows(r, i, shared.Now()), err
-		}); err != nil {
-			return r, err
-		}
-	}
-	change := ""
-	if termsChanged {
-		change = "terms"
-	}
-	if err := s.syncQueue(tx, r, change); err != nil {
+	} else if err := s.updateAdmissions(tx, r, impact, ""); err != nil {
 		return r, err
 	}
 	if _, err := s.effectiveState(tx, &r, shared.Now()); err != nil {

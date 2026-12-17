@@ -17,6 +17,7 @@ type RecruitmentTemplate struct {
 // Keep an explicit allowlist for historical copies and personal templates.
 // This type cannot hold contact bindings, attachments, absolute dates or a roster.
 type TemplateFields struct {
+	RolePlan     []Role            `json:"role_plan,omitempty"`
 	Weekday      int               `json:"weekday,omitempty"`
 	Title        string            `json:"title"`
 	Description  string            `json:"description"`
@@ -41,6 +42,12 @@ func Reusable(f RecruitmentFields, category, joinMode string) TemplateFields {
 			extra[k] = v
 		}
 	}
-	return TemplateFields{Weekday: f.Weekday, Title: f.Title, Description: f.Description, Requirements: f.Requirements, Category: category, Extra: extra,
+	var plan []Role
+	if category == "COMPETITION" {
+		for _, role := range f.RolePlan {
+			plan = append(plan, Role{Name: role.Name, Target: role.Target, Skills: role.Skills})
+		}
+	}
+	return TemplateFields{RolePlan: plan, Weekday: f.Weekday, Title: f.Title, Description: f.Description, Requirements: f.Requirements, Category: category, Extra: extra,
 		Tags: f.Tags, TimeType: f.TimeType, TimeNote: f.TimeNote, LocationType: f.LocationType, Location: f.Location, Capacity: f.Capacity, JoinMode: joinMode, FeeType: f.FeeType, FeeNote: f.FeeNote}
 }

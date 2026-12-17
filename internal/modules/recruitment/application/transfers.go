@@ -12,9 +12,10 @@ import (
 )
 
 type TransferInput struct {
-	Target   shared.ID      `json:"user_id,string"`
-	Version  int            `json:"version"`
-	Contacts []ContactInput `json:"contacts"`
+	ContactMode string         `json:"contact_mode,omitempty"`
+	Target      shared.ID      `json:"user_id,string"`
+	Version     int            `json:"version"`
+	Contacts    []ContactInput `json:"contacts"`
 }
 
 func (s *Service) transferCandidate(tx *gorm.DB, r domain.Recruitment, user shared.ID) error {
@@ -106,8 +107,9 @@ func (c Commands) DecideTransfer(user, id shared.ID, action string, in TransferI
 		if err := s.transferCandidate(tx, r, user); err != nil {
 			return t, err
 		}
-		if len(in.Contacts) == 0 {
-			return t, shared.ErrInvalid
+		mode, err := contactChoice(in.ContactMode, in.Contacts)
+		if err != nil {
+			return t, err
 		}
 		if err := s.replaceContacts(tx, user, r.ID, in.Contacts); err != nil {
 			return t, err
@@ -118,7 +120,7 @@ func (c Commands) DecideTransfer(user, id shared.ID, action string, in TransferI
 		if err := tx.Model(&domain.Membership{}).Where("recruitment_id=? AND user_id=? AND left_at IS NULL", r.ID, t.ToUser).Update("role", "OWNER").Error; err != nil {
 			return t, err
 		}
-		if err := tx.Model(&r).Updates(map[string]any{"owner_id": user, "version": r.Version + 1}).Error; err != nil {
+		if err := tx.Model(&r).Updates(map[string]any{"owner_id": user, "version": r.Version + 1, "contact_mode": mode}).Error; err != nil {
 			return t, err
 		}
 		if err := s.transferApplications(tx, r.ID, user); err != nil {
@@ -148,7 +150,9 @@ func (c Commands) DecideTransfer(user, id shared.ID, action string, in TransferI
 func (s *Service) Transfer(ctx context.Context, user, id shared.ID) (domain.Transfer, error) {
 	var t domain.Transfer
 	err := s.DB.WithContext(ctx).Take(&t, "id=? AND (from_user=? OR to_user=?)", id, user, user).Error
-	if err == nil && t.Status == "PENDING" && !shared.Now().Before(t.ExpiresAt) {
+	now := shared.Now()
+	t.ServerTime = &now
+	if err == nil && t.Status == "PENDING" && !now.Before(t.ExpiresAt) {
 		t.Status = "INVALIDATED"
 	}
 	return t, storage.Missing(err)

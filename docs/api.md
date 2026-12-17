@@ -23,6 +23,46 @@
 - `GET /team-cards` 接受 `category,q,skill,role,college,grade,hours,limit,offset`。`GET /team-cards/:id`、`/avatar` 与 `/options` 每次核对当前认证、可见范围及双向屏蔽。选项中含 `application_id` 的招募需处理原申请。
 - `POST /recruitments/:id/invitations` 提交 `user_id,role,message,version`。普通邀请不占名额，到期取 48 小时和招募截止的较早者。`GET /me/invitations` 默认查询收到的邀请，可传 `sent=1`、`focus` 和分页。`POST /invitations/:id/{accept,decline,withdraw}` 返回最终状态。满员时返回 `FULL`，申请审核型接受成功直接写成员，拒绝后同队 7 天内不能重复邀请。
 
+### 招募修改与本人确认（A1、A2）
+
+1. 队长向 `POST /recruitments/:id/preview-edit` 提交完整编辑表单和队伍 `version`。返回 `token`、新旧条件、可用名额及受影响的申请、邀请、候补、成员人数。预览不改动名单。
+2. 保存时将同一表单连同 `preview_token` 提交到 `PATCH /recruitments/:id`。影响范围变化时返回 `409 preview_changed` 和最新预览，无法覆盖已占用人数与有效留位时返回 `409 reserved_capacity`。按最新预览再次确认。
+3. 单纯扩招保留原记录。时间、地点或费用变化后，原申请及留言保留，申请人从 `GET /me/applications?focus=<申请编号>` 读取 `terms`，向 `POST /applications/:id/reconfirm` 重新确认。本人确认后恢复审批，未确认前不计入队长可审批数。普通邀请的原有效期不延长。
+4. 收到邀请的学生从 `GET /me/invitations?focus=<邀请编号>` 核对当前条件。接受邀请和重确认申请都使用当前 `terms.version` 作为 `terms_version`，提交 `review_token` 和相应的 `confirm_terms, confirm_fee, confirm_conflict`。冲突或条件变化后必须重新获取，收费和冲突须明确确认。队长不能读取他人的冲突日程。
+
+### 按场次调整地点（A3）
+
+`POST /occurrences/:id/preview-location` 接收 `version, team_version, scope, location_type, location`。`scope` 取 `ONE` 或每周活动的 `FUTURE`。可补充 `meeting_note`，省略时保留原说明。只改集合说明请提交 `note_only=true` 和 `meeting_note`，各场原有地点、方式和出席回应均保留。
+
+核对 `changes` 后向 `POST /occurrences/:id/location` 提交相同参数和 `preview_token`。旧预览不可直接保存。换场后原请假保留，已确认的成员需再次回应。`sessions` 返回各场实际地点，成员集合说明只出现在获准访问的成员日程中。导出的日历为一次性快照。
+
+### 继续搜索、订阅与待办（B1–B3）
+
+- `GET /me/discovery-resume` 返回本人保存的一组筛选，无有效记录时返回 `null`。`PUT` 保存当前条件，14 天内有效，`DELETE` 清除。回到搜索时按当前身份和可见范围重新查询。
+- 新建订阅使用 `match_version=2`，支持 `fee_type` 与 `evening`。旧订阅保留原匹配规则，编辑时可主动提交 `upgrade=true`。失效的身份和地域条件需要本人更新并传 `confirm_update=true`。刷新或续期本身不会恢复已失效的条件。个人冲突与排序不参与订阅匹配。
+- `GET /notifications?filter=pending` 按有效截止、是否留位、产生时间及记录编号排序。同队待审批申请先合并再分页。`pending_total` 按事项计数并与 `GET /me` 一致，`group_total` 是卡片总数，`group_size` 是本卡人数。`filter=responses` 可单独查询须回应的场次。
+- `due_at` 和 `server_time` 用于剩余时间，`held` 表示留位。`action_only=true` 的任务没有关联通知，不调用标记已读接口。历史和未读仍按消息时间倒序。候补邮件偏好由 `PUT /me/notification-preferences` 单独保存，邮件失败可单独重试，无需再次登记。
+
+### 联系方式（B4）
+
+发布、接受转让与 `PUT /recruitments/:id/contacts` 均支持 `contact_mode`。默认 `EXTERNAL`，须填写 1 至 3 项合法入口。仅站内联系要显式传 `IN_APP` 与 `contacts: []`。切换或转让成功后原联系方式及队伍二维码访问授权一同失效，切回外部模式需重新填写。编辑时使用打开表单时的队伍版本。已下载的图片无法收回。
+
+### 竞赛分工与调剂（B5）
+
+仅 `COMPETITION` 可提交可选数组 `role_plan`。每行包含唯一的 `name`（1 至 30 字）、正整数 `target`、可选 `skills`（至多 200 字）、该岗位的队外已确认人数 `external_count` 和是否由队长担任的 `owner`。新增岗位省略 `id`，修改时原样保留服务端生成的字符串 ID。编辑时不传数组会保留现有计划，传空数组可关闭尚无其他在岗成员或岗位留位的计划。模板与历史复用只复制岗位名、目标和技能。
+
+启用后，详情、发现、申请、邀请和候补的队伍摘要用 `role_availability` 列出各岗位的目标、在岗成员 `members`、队外人数、有效留位 `reserved` 和缺口 `remaining`。通用席位的 ID 为 `general`，表示本人选择「暂不分岗」。`memberships.role` 仍表示管理权限，`role_id` 独立记录分工。任何录取还须满足团队剩余人数，岗位已齐返回 `409 role_full`，岗位已更改或需重新选择时返回 `409 role_changed`。
+
+| 接口 | 角色计划启用后的约定 |
+| --- | --- |
+| POST `/recruitments/:id/{applications,join,invitations,waitlist}` | 传 `role_id`。审批型申请可传 `flexible=true` 表示愿意收到提议，允许保留已齐的原意向。普通邀请与提议均不留位。 |
+| GET `/recruitments/:id/applications` | 可传 `role_id`、`flexible=1`，等待学生回应的记录按 `status=ROLE_OFFER` 筛选。 |
+| POST `/applications/:id/flexibility` | 申请人传布尔值 `flexible`，撤回意愿时同时结束当前提议。 |
+| POST `/recruitments/:id/role-offers` | 队长提交队伍 `version`、目标 `to_id`、工作说明 `message`（1 至 300 字），以及 `application_id` 或 `membership_id` 之一。同一学生同时最多一份有效提议。 |
+| POST `/role-offers/:id/{accept,decline,withdraw}` | 学生确认时提交 `to_id,terms_version`，申请人另传本人最新 `role_offer.terms` 的 `review_token` 与相应安排、费用、冲突确认。成员转岗保留原成员关系。拒绝仅撤回调剂意愿，队长可撤回提议。返回 `FULL` 时未录取，原申请保留。 |
+| POST `/applications/:id/reconfirm` | 需重选岗位时连同新条件确认一并提交 `role_id`。岗位名称或技能调整仅影响相关申请、邀请、候补和提议。 |
+| POST `/waitlist/:id/{offer,reconfirm,accept}` | 队长可明确指定补位 `role_id`，若与意向不同，记录另返回 `proposed_id`。学生重新确认时须选择岗位，接受时传本次实际补位的 `role_id` 和原有版本、操作标识。直接加入型仅按顺序给匹配岗位的候补留位。 |
+
 ### 候补及空位（PRD 09）
 
 - `POST /recruitments/:id/waitlist` 提交 `version,role?,skills?,convert_id?`，仅在仍可招募且已满时开放。转候补要求明确传本人待审申请 ID。队长可 `POST /applications/:id/ask-waitlist`，申请人可 `POST /applications/:id/decline-waitlist` 保留原申请。
@@ -84,7 +124,7 @@
 | GET / POST `/me/templates`，PATCH / DELETE `/me/templates/:id` | 本人模板列表及创建、更新和删除。名称 1 至 30 字，每人最多 20 份，更新与删除必须携带 `version` |
 | POST `/me/recruitment-preview` | 按发布输入校验校园身份、分类、时间、容量与联系方式，返回招募摘要，不产生队伍 |
 | POST `/recruitments` | 发布，必带 `Idempotency-Key`，可传 `draft_id, draft_version` 成功后移除对应草稿 |
-| PATCH `/recruitments/:id` | 提交完整可编辑表单和 `version`。关键字段和范围变更须传 `confirm_changes: true`；省略 `asset_ids` 保留图片，空数组移除图片 |
+| PATCH `/recruitments/:id` | 提交完整表单、`version` 和上文的 `preview_token`。关键字段和范围变更须传 `confirm_changes: true`。省略 `asset_ids` 保留图片，空数组移除图片 |
 | POST `/recruitments/:id/{pause,resume,close,end,cancel}` | `version?`、`reason?`；取消必填原因 |
 | GET / POST `/recruitments/:id/applications` | 队长按 `status, role, held=1, sort=newest, focus` 筛选，申请提交 `version, message, intended_role`，留言 1 至 300 字，角色选填最多 30 字 |
 | POST `/applications/:id/{hold,release,nudge,conversation}` | 当前队长保留、取消保留，申请人满 24 小时后提醒一次，或当前队长与有效申请人建立私聊。保留不占位 |
@@ -101,7 +141,7 @@
 | GET `/recruitments/:id/share` | 公开招募只返回可转发字段。可读的本校、同城招募仅给通用文案与路径，未授权与不可用返回 404 |
 | GET `/me/resumes`，PUT / DELETE `/me/resumes/:id` | 本人选择的待继续记录，最多 10 条，保留 14 天。写入不判断目标是否存在，读取按当前权限补充摘要，完成投递或入队后移除 |
 | GET `/me/applications` | 个人申请支持 `status,focus`，返回当前成员关系、可见招募摘要和可执行动作 |
-| GET `/notifications` / `/notifications/unread-count` | `filter=all\|unread\|pending`；待处理与已读独立 |
+| GET `/notifications` / `/notifications/unread-count` | 消息列表支持 `filter=all\|unread\|pending\|responses`，待处理与已读独立 |
 | POST `/notifications/:id/read` / `/notifications/read-all` | 标记已读，204 |
 | GET / PUT `/me/chat-settings` | 陌生人私聊开关 `allow_strangers`，默认开启，关闭后同一招募的有效申请双方或当前同队成员可以沟通 |
 | GET `/me/blocked-users`，PUT / DELETE `/me/blocked-users/:id` | 本人黑名单、拉黑或解除。双向限制，仍保留历史与成员关系 |
@@ -142,7 +182,9 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 
 `scope=school|city|all` 决定地域筛选。切换到「本市」时传 `scope=city&city_id=<城市 ID>`，其中 `city_id` 用于筛选，`preferred_city_id` 用于排序。「本校」默认使用有效校园认证的学校。游客和未认证用户仅可浏览 `PUBLIC` 招募，`SCHOOL` 招募需要有效的同校认证，`CITY` 招募需要有效的同市校园认证。地域筛选和定位排序沿用这些权限。
 
-其他筛选参数包括 `school_id, campus_id, city_id, category, q, location_type, join_mode, time=today|week|recurring, include_full=true`。关键词 `q` 匹配标题、说明、标签和 `extra` 中的分类字段值（如角色、技能），长度上限为 50 个字符。
+其他筛选参数包括 `school_id, campus_id, city_id, category, q, location_type, join_mode, fee_type, include_full=true`。`time` 支持 `today, tomorrow, week, weekend, recurring, undated` 或指定日期 `YYYY-MM-DD`。`evening=true` 选取北京时间 18 点及以后开始的场次，与 `undated` 互斥。`sort=start` 按最近开始排序，`hide_conflicts=true` 按本人日程隐藏冲突。日期、地点和冲突均按同一个实际场次匹配。
+
+关键词 `q` 最多 50 字，多个词可分别命中标题、说明、参与要求、公开地点、标签及可见分类信息。启用岗位计划后只搜索计划中的岗位名和技能，忽略已隐藏的旧岗位文字。`match_reasons` 说明命中依据。翻页传原样的 `next_cursor`，不要把它解析成队伍编号。
 
 发布示例，适用于 `POST /api/v1/recruitments`。具体时段改用 `FIXED` 与 `start_at, end_at`，周期活动使用 `RECURRING`、`time_note` 和可选首次 `start_at`。范围为 `SCHOOL/CITY/PUBLIC`，加入方式为 `APPLICATION/DIRECT`。联系类型含 `WECHAT, QQ, QQ_GROUP, WECHAT_QR, QQ_QR`；二维码用 `asset_id` 替代 `value`。费用类别为 `FREE, AA, OTHER`，后两种须填 `fee_note`。
 

@@ -26,7 +26,7 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		if err := tx.Raw("SELECT COALESCE(MAX(version), 0) FROM schema_versions").Scan(&version).Error; err != nil {
 			return err
 		}
-		if version >= 14 {
+		if version >= 19 {
 			return nil
 		}
 		if version < 1 {
@@ -202,6 +202,51 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 				return err
 			}
 			if err := tx.Exec("INSERT INTO schema_versions VALUES (14)").Error; err != nil {
+				return err
+			}
+		}
+		if version < 15 {
+			for _, migrate := range []func(*gorm.DB) error{recruitmentstore.MigrateAdmissions, recruitmentstore.MigratePlaces} {
+				if err := migrate(tx); err != nil {
+					return err
+				}
+			}
+			if err := tx.Exec("INSERT INTO schema_versions VALUES (15)").Error; err != nil {
+				return err
+			}
+		}
+		if version < 16 {
+			if err := recruitmentstore.MigrateSearch(tx); err != nil {
+				return err
+			}
+			if err := tx.Exec("INSERT INTO schema_versions VALUES (16)").Error; err != nil {
+				return err
+			}
+		}
+		if version < 17 {
+			if err := tx.Exec("ALTER TABLE recruitments ADD COLUMN IF NOT EXISTS contact_mode text NOT NULL DEFAULT 'EXTERNAL'").Error; err != nil {
+				return err
+			}
+			if err := tx.Exec(`ALTER TABLE recruitments ADD CONSTRAINT recruitment_contact_mode CHECK (contact_mode IN ('EXTERNAL','IN_APP'))`).Error; err != nil {
+				return err
+			}
+			if err := tx.Exec("INSERT INTO schema_versions VALUES (17)").Error; err != nil {
+				return err
+			}
+		}
+		if version < 18 {
+			if err := recruitmentstore.MigrateRoles(tx); err != nil {
+				return err
+			}
+			if err := tx.Exec("INSERT INTO schema_versions VALUES (18)").Error; err != nil {
+				return err
+			}
+		}
+		if version < 19 {
+			if err := notificationstore.MigrateTasks(tx); err != nil {
+				return err
+			}
+			if err := tx.Exec("INSERT INTO schema_versions VALUES (19)").Error; err != nil {
 				return err
 			}
 		}

@@ -10,7 +10,7 @@ import (
 )
 
 func skipCalendarMail(q *gorm.DB) error {
-	return q.Model(&notify.MailTask{}).Where("kind IN ('OCCURRENCE_CHANGED','OCCURRENCE_CANCELLED','ACTIVITY_START') AND status IN ('QUEUED','RETRY')").Updates(map[string]any{"status": "SKIPPED", "reason": "schedule_changed"}).Error
+	return q.Model(&notify.MailTask{}).Where("kind IN ('OCCURRENCE_CHANGED','OCCURRENCE_CANCELLED','ACTIVITY_START','OCCURRENCE_MOVED') AND status IN ('QUEUED','RETRY')").Updates(map[string]any{"status": "SKIPPED", "reason": "schedule_changed"}).Error
 }
 
 func saveOccurrence(tx *gorm.DB, o *domain.Occurrence) error {
@@ -18,6 +18,11 @@ func saveOccurrence(tx *gorm.DB, o *domain.Occurrence) error {
 		return err
 	}
 	o.Version++
+	if o.Status == "SCHEDULED" {
+		if err := tx.Model(&domain.Attendance{}).Where("occurrence_id=? AND schedule_version=? AND status='LEAVE'", o.ID, o.Version-1).UpdateColumn("schedule_version", o.Version).Error; err != nil {
+			return err
+		}
+	}
 	return tx.Save(o).Error
 }
 
@@ -73,7 +78,7 @@ func (s *Service) plan(tx *gorm.DB, r domain.Recruitment, previous *domain.Recru
 				return shared.Problem(422, "series_overlap")
 			}
 			next++
-			o := domain.Occurrence{ID: s.ID(), RecruitmentID: r.ID, Ordinal: next, Slot: slot, Version: 1, Status: "SCHEDULED"}
+			o := domain.Occurrence{ID: s.ID(), RecruitmentID: r.ID, Ordinal: next, Slot: slot, Version: 1, Status: "SCHEDULED", Location: r.Location, LocationType: r.LocationType}
 			if err := tx.Create(&o).Error; err != nil {
 				return err
 			}
@@ -92,6 +97,7 @@ func (s *Service) plan(tx *gorm.DB, r domain.Recruitment, previous *domain.Recru
 			continue
 		}
 		o.Slot = slot
+		o.PreviousLocation = ""
 		o.Status = "SCHEDULED"
 		if err := saveOccurrence(tx, &o); err != nil {
 			return err
@@ -183,6 +189,10 @@ func (c Commands) ChangeOccurrence(user, id shared.ID, cancel bool, in ChangeInp
 		_, err := c.StateRecruitment(user, r.ID, "cancel", r.Version, "队长取消本次活动")
 		return err
 	}
+	impact, err := s.occurrenceImpact(tx, r)
+	if err != nil {
+		return err
+	}
 	series := in.Scope == "FUTURE"
 	changed := []int{}
 	for i := selected; i < len(rows); i++ {
@@ -201,6 +211,7 @@ func (c Commands) ChangeOccurrence(user, id shared.ID, cancel bool, in ChangeInp
 				continue
 			}
 			o.Slot = slot
+			o.PreviousLocation = ""
 		}
 		changed = append(changed, i)
 	}
@@ -230,7 +241,7 @@ func (c Commands) ChangeOccurrence(user, id shared.ID, cancel bool, in ChangeInp
 			return err
 		}
 	}
-	// A single weekly exception does not rewrite other dates or invalidate applicants.
+	// Preserve the series rule for individual exceptions.
 	if r.TimeType == "FIXED" {
 		r.StartAt, r.EndAt = &in.StartAt, &in.EndAt
 	}
@@ -243,13 +254,15 @@ func (c Commands) ChangeOccurrence(user, id shared.ID, cancel bool, in ChangeInp
 	if err := tx.Save(&r).Error; err != nil {
 		return err
 	}
-	if series || r.TimeType == "FIXED" || noSessions {
+	if noSessions {
 		if err := s.invalidateApplications(tx, r.ID, "recruitment_changed", nil); err != nil {
 			return err
 		}
 		if err := s.syncQueue(tx, r, "terms"); err != nil {
 			return err
 		}
+	} else if err := s.reconfirmAdmissions(tx, r, impact, "时间"); err != nil {
+		return err
 	}
 	kind := "OCCURRENCE_CHANGED"
 	if cancel {

@@ -9,38 +9,25 @@ import (
 	"gorm.io/gorm"
 )
 
-const pendingActions = `
-(
- (notifications.type='APPLICATION_PENDING' AND EXISTS (
-    SELECT 1 FROM applications a JOIN recruitments r ON r.id=a.recruitment_id
-    WHERE a.id=notifications.reference AND a.status='PENDING' AND r.owner_id=notifications.user_id AND
-          r.activity_status='ACTIVE' AND r.recruit_status<>'CLOSED' AND r.moderation_status='NORMAL' AND r.deadline > NOW()
- )) OR
- (notifications.type IN ('WAITLIST_OFFER','WAITLIST_CHOOSE','WAITLIST_RECONFIRM','WAITLIST_ASK') AND EXISTS (
-    SELECT 1 FROM wait_tasks w WHERE w.kind=notifications.type AND w.reference=notifications.reference AND w.user_id=notifications.user_id
- )) OR
- (notifications.type='INVITATION_PENDING' AND EXISTS (
-    SELECT 1 FROM active_invitations i WHERE i.id=notifications.reference AND i.user_id=notifications.user_id
- )) OR
- (notifications.type='TRANSFER_PENDING' AND EXISTS (
-    SELECT 1 FROM transfers t JOIN recruitments r ON r.id=t.recruitment_id
-    WHERE t.id=notifications.reference AND t.to_user=notifications.user_id AND t.status='PENDING' AND t.expires_at>NOW()
-       AND r.activity_status='ACTIVE' AND r.moderation_status='NORMAL'
- ))
-)
-`
-
 func List(db *gorm.DB, user shared.ID, filter string, limit, offset int) ([]domain.NotificationView, error) {
-	q := db.Model(&domain.Notification{}).Select("notifications.*, "+pendingActions+" AS action_pending").Where("user_id=?", user)
-	switch filter {
-	case "unread":
-		q = q.Where("read_at IS NULL")
-	case "pending":
-		q = q.Where(pendingActions)
+	if filter == "pending" || filter == "responses" {
+		return listTasks(db, user, limit, offset, filter == "responses")
 	}
 	out := make([]domain.NotificationView, 0)
-	err := q.Order("id DESC").Limit(limit).Offset(offset).Scan(&out).Error
-	return out, err
+	err := db.Raw(`WITH history AS (
+   SELECT * FROM notifications WHERE user_id=? AND (NOT ? OR read_at IS NULL)
+   ORDER BY id DESC LIMIT ? OFFSET ?
+ )
+ SELECT h.*, EXISTS(SELECT 1 FROM actionable_tasks t
+   WHERE t.user_id=h.user_id AND t.reference=h.reference AND h.id=(SELECT id FROM (`+latestNotice+`) AS matching)
+ ) AS action_pending FROM history h ORDER BY h.id DESC`, user, filter == "unread", limit, offset).Scan(&out).Error
+	if err != nil {
+		return nil, err
+	}
+	if err := admissionSummaries(db, user, out); err != nil {
+		return nil, err
+	}
+	return out, calendarSummaries(db, user, out)
 }
 
 func CountUnread(db *gorm.DB, user shared.ID) (int64, error) {

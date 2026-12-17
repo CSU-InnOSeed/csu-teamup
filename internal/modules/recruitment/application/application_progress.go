@@ -14,30 +14,32 @@ import (
 
 // TeamSummary deliberately excludes contact information, precise location and member profiles.
 type TeamSummary struct {
-	Reserved     int       `json:"reserved_count"`
-	ID           shared.ID `json:"id,string"`
-	Title        string    `json:"title"`
-	School       string    `json:"school_name"`
-	LocationType string    `json:"location_type"`
-	Deadline     time.Time `json:"deadline"`
-	Confirmed    int       `json:"confirmed_count"`
-	Capacity     int       `json:"capacity"`
-	Remaining    int       `json:"remaining_count"`
-	Status       string    `json:"status"`
-	JoinMode     string    `json:"join_mode"`
-	Version      int       `json:"version"`
+	RoleAvailability []domain.RoleAvailability `json:"role_availability,omitempty"`
+	ContactMode      string                    `json:"contact_mode"`
+	Reserved         int                       `json:"reserved_count"`
+	ID               shared.ID                 `json:"id,string"`
+	Title            string                    `json:"title"`
+	School           string                    `json:"school_name"`
+	LocationType     string                    `json:"location_type"`
+	Deadline         time.Time                 `json:"deadline"`
+	Confirmed        int                       `json:"confirmed_count"`
+	Capacity         int                       `json:"capacity"`
+	Remaining        int                       `json:"remaining_count"`
+	Status           string                    `json:"status"`
+	JoinMode         string                    `json:"join_mode"`
+	Version          int                       `json:"version"`
 }
 
 func summary(r domain.Recruitment, state string) *TeamSummary {
-	return &TeamSummary{Reserved: r.Reserved, ID: r.ID, Title: r.Title, School: r.SchoolName, LocationType: r.LocationType, Deadline: r.Deadline, Confirmed: r.MemberCount + r.ExternalCount, Capacity: r.Capacity, Remaining: r.Remaining(), Status: state, JoinMode: r.JoinMode, Version: r.Version}
+	return &TeamSummary{RoleAvailability: r.RoleAvailability, ContactMode: r.ContactMode, Reserved: r.Reserved, ID: r.ID, Title: r.Title, School: r.SchoolName, LocationType: r.LocationType, Deadline: r.Deadline, Confirmed: r.MemberCount + r.ExternalCount, Capacity: r.Capacity, Remaining: r.Remaining(), Status: state, JoinMode: r.JoinMode, Version: r.Version}
 }
 
 func pending(a domain.Application, r domain.Recruitment, now time.Time) bool {
-	return a.Status == "PENDING" && r.ActivityStatus == "ACTIVE" && r.RecruitStatus != "CLOSED" && r.ModerationStatus == "NORMAL" && now.Before(r.Deadline)
+	return a.Status == "PENDING" && !a.Reconfirm && r.ActivityStatus == "ACTIVE" && r.RecruitStatus != "CLOSED" && r.ModerationStatus == "NORMAL" && now.Before(r.Deadline)
 }
 
 func nudgeAllowed(a domain.Application, state string, blocked bool, now time.Time) bool {
-	return a.Status == "PENDING" && a.NudgedAt == nil && state == "OPEN" && !blocked && !now.Before(a.CreatedAt.Add(24*time.Hour))
+	return a.Status == "PENDING" && !a.Reconfirm && a.NudgedAt == nil && state == "OPEN" && !blocked && !now.Before(a.CreatedAt.Add(24*time.Hour))
 }
 
 func (s *Service) applicationOptions(tx *gorm.DB, viewer shared.ID, owner bool, r domain.Recruitment, v *ApplicationView) error {
@@ -56,6 +58,22 @@ func (s *Service) applicationOptions(tx *gorm.DB, viewer shared.ID, owner bool, 
 		}
 	}
 	v.Team = summary(r, v.RecruitmentStatus)
+	offer, err := s.roleOffer(tx, r, viewer, a.UserID, a.ID, 0)
+	if err != nil {
+		return err
+	}
+	v.RoleOffer = offer
+	if offer != nil && offer.Status == "PENDING" {
+		v.Status = "ROLE_OFFER"
+		return nil
+	}
+	if a.Status == "RECONFIRM" && !owner {
+		terms, err := s.admissionReview(tx, r, viewer, a.ID, a.TermsVersion)
+		if err != nil {
+			return err
+		}
+		v.Terms = terms
+	}
 	if pending(a, r, now) {
 		blocked, err := chatstore.Blocked(tx, a.UserID, r.OwnerID)
 		if err != nil {
@@ -119,6 +137,13 @@ func (c Commands) MarkApplication(user, id shared.ID, action string) error {
 		if a.NudgedAt != nil {
 			return nil
 		}
+		if a.Flexible {
+			if active, err := hasRoleOffer(tx, id); err != nil {
+				return err
+			} else if active {
+				return shared.Problem(409, "role_offer_pending")
+			}
+		}
 		if err = s.eligibility(tx, r, user); err != nil {
 			return err
 		}
@@ -178,18 +203,18 @@ func (s *Service) ApplicantForChat(tx *gorm.DB, user, id shared.ID) (shared.ID, 
 }
 
 func (s *Service) transferApplications(tx *gorm.DB, id, owner shared.ID) error {
+	if err := closeRoleOffers(tx, id, "INVALIDATED", "owner_id<>?", owner); err != nil {
+		return err
+	}
 	if err := expireInvites(tx, "recruitment_id=?", id); err != nil {
 		return err
 	}
 	var pendingIDs []shared.ID
-	q := tx.Model(&domain.Application{}).Where("recruitment_id=? AND status='PENDING'", id)
+	q := tx.Model(&domain.Application{}).Where("recruitment_id=? AND status='PENDING' AND NOT reconfirm", id)
 	if err := q.Pluck("id", &pendingIDs).Error; err != nil {
 		return err
 	}
-	if len(pendingIDs) == 0 {
-		return nil
-	}
-	if err := tx.Model(&domain.Application{}).Where("id IN ?", pendingIDs).Update("held", false).Error; err != nil {
+	if err := tx.Model(&domain.Application{}).Where("recruitment_id=? AND status='PENDING'", id).Update("held", false).Error; err != nil {
 		return err
 	}
 	for _, ref := range pendingIDs {
