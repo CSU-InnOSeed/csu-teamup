@@ -9,13 +9,20 @@ import (
 var categoryFields = map[string][]string{
 	"COMPETITION": {"name", "role", "skills", "goal", "commitment"},
 	"SPORT":       {"sport", "level", "equipment"},
-	"INTEREST":    {"interest", "experience", "equipment"},
 	"GAME":        {"game", "platform", "level", "style", "voice"},
 	"STUDY":       {"subject", "goal", "frequency"},
-	"OTHER":       {"requirements"},
+	"OTHER":       {"requirements", "interest", "experience", "equipment"},
 }
 
 func (f *RecruitmentFields) Validate(category string, published, previousDeadline, now time.Time, confirmed int) error {
+	if f.LinkedCard && !f.Seeking {
+		return shared.ErrInvalid
+	}
+	if f.Seeking && (category != "COMPETITION" || f.Capacity != 2 || f.ExternalCount != 0 || len(f.RolePlan) > 0 ||
+		f.TimeType != "FLEXIBLE" || f.FeeType != "FREE" ||
+		strings.TrimSpace(f.Extra["name"]) == "" || strings.TrimSpace(f.Extra["role"]) == "") {
+		return shared.ErrInvalid
+	}
 	f.Title = strings.TrimSpace(f.Title)
 	f.Description = strings.TrimSpace(f.Description)
 	f.Location = strings.TrimSpace(f.Location)

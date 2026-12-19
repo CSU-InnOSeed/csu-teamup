@@ -206,7 +206,8 @@ func (s *Service) MayBlock(tx *gorm.DB, user, peer shared.ID) (bool, error) {
 	err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM invitations WHERE (owner_id,user_id) IN ((?,?),(?,?)))
  OR EXISTS(SELECT 1 FROM eligible_waiters WHERE (owner_id,user_id) IN ((?,?),(?,?)))
  OR EXISTS(SELECT 1 FROM visible_team_cards WHERE viewer_id=? AND user_id=?)
- OR EXISTS(SELECT 1 FROM chat_blocks WHERE blocker_id=? AND blocked_id=?)`, user, peer, peer, user, user, peer, peer, user, user, peer, user, peer).Scan(&ok).Error
+ OR EXISTS(SELECT 1 FROM visible_seekers WHERE viewer_id=? AND user_id=?)
+ OR EXISTS(SELECT 1 FROM chat_blocks WHERE blocker_id=? AND blocked_id=?)`, user, peer, peer, user, user, peer, peer, user, user, peer, user, peer, user, peer).Scan(&ok).Error
 	return ok, err
 }
 

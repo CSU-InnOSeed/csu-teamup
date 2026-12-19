@@ -41,7 +41,7 @@ func registerInvitations(u *gin.RouterGroup, s *app.Service) {
 		transport.SendFile(c, f, err)
 	})
 	g.GET("/:id/options", transport.ParameterIDs("id"), func(c *gin.Context) {
-		v, err := s.InviteOptions(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"))
+		v, err := s.InviteOptions(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), transport.IDQuery(c, "source_id"))
 		transport.Reply(c, 200, v, err)
 	})
 	u.GET("/me/invitations", func(c *gin.Context) {

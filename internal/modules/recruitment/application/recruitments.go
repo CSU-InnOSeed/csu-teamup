@@ -65,6 +65,9 @@ func (s *Service) prepareRecruitment(tx *gorm.DB, user shared.ID, in RecruitInpu
 	if err != nil {
 		return domain.Recruitment{}, err
 	}
+	if in.Seeking && (in.JoinMode != "APPLICATION" || contactMode != "IN_APP") {
+		return domain.Recruitment{}, shared.ErrInvalid
+	}
 	if !shared.OneOf(in.JoinMode, "APPLICATION", "DIRECT") || len(in.Assets) > 3 || in.Capacity <= 1+in.ExternalCount {
 		return domain.Recruitment{}, shared.ErrInvalid
 	}
@@ -203,6 +206,7 @@ func (r *Service) ContactAccess(tx *gorm.DB, user, id shared.ID) (domain.Recruit
 }
 
 type Browse struct {
+	Seeking                                           bool
 	Fee, Sort, PageToken                              string
 	Evening, HideConflicts, Legacy                    bool
 	User, School, Campus, City, PreferredCity, Cursor shared.ID
@@ -244,6 +248,12 @@ func browseQuery(db *gorm.DB, p Browse, i campusdomain.Identity, t time.Time) (*
 	if p.Campus != 0 {
 		q = q.Where("campus_id=?", p.Campus)
 	}
+	if p.Seeking && p.Category != "COMPETITION" {
+		return nil, shared.ErrInvalid
+	}
+	if p.Category == "COMPETITION" {
+		q = q.Where("seeking=?", p.Seeking)
+	}
 	if p.Category != "" {
 		q = q.Where("category=?", p.Category)
 	}
@@ -251,7 +261,7 @@ func browseQuery(db *gorm.DB, p Browse, i campusdomain.Identity, t time.Time) (*
 		q = q.Where("location_type=?", p.Location)
 	}
 	if p.Mode != "" {
-		q = q.Where("join_mode=?", p.Mode)
+		q = q.Where("NOT seeking AND join_mode=?", p.Mode)
 	}
 	if !p.IncludeFull {
 		q = q.Where("EXISTS (SELECT 1 FROM team_availability t WHERE t.id=recruitments.id AND t.remaining>0)")
@@ -416,7 +426,7 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 	if r.ActivityStatus != "ACTIVE" {
 		summary := domain.Recruitment{ID: r.ID, OwnerID: r.OwnerID, Category: r.Category, RecruitStatus: r.RecruitStatus, ActivityStatus: r.ActivityStatus,
 			ModerationStatus: r.ModerationStatus, ActivityReason: r.ActivityReason, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, MemberCount: r.MemberCount,
-			RecruitmentFields: domain.RecruitmentFields{Title: r.Title, Capacity: r.Capacity, ExternalCount: r.ExternalCount}}
+			RecruitmentFields: domain.RecruitmentFields{Seeking: r.Seeking, Title: r.Title, Capacity: r.Capacity, ExternalCount: r.ExternalCount}}
 		return RecruitmentView{Favorited: saved, Recruitment: summary, Status: state, Confirmed: r.MemberCount + r.ExternalCount, Assets: []string{},
 			Owner: accountdomain.Profile{ID: p.ID, Nickname: p.Nickname}, Capabilities: Capabilities{Reason: state}}, nil
 	}
@@ -431,10 +441,10 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 		return RecruitmentView{}, err
 	}
 	c := Capabilities{CanManage: manage, CanEdit: verifiedOwner,
-		CanDecideApplications: verifiedOwner && r.RecruitStatus != "CLOSED" && t.Before(r.Deadline),
+		CanDecideApplications: !r.Seeking && verifiedOwner && r.RecruitStatus != "CLOSED" && t.Before(r.Deadline),
 		CanResume:             verifiedOwner && r.RecruitStatus == "PAUSED" && t.Before(r.Deadline),
-		CanViewContacts:       m.ID != 0 && i.Valid(t), CanLeave: m.ID != 0 && r.OwnerID != user}
-	if user != 0 && m.ID == 0 && i.Valid(t) && !manage && invite == 0 {
+		CanViewContacts:       !r.Seeking && m.ID != 0 && i.Valid(t), CanLeave: m.ID != 0 && r.OwnerID != user}
+	if !r.Seeking && user != 0 && m.ID == 0 && i.Valid(t) && !manage && invite == 0 {
 		if err := s.waitCapabilities(tx, r, user, state, &c); err != nil {
 			return RecruitmentView{}, err
 		}
@@ -448,6 +458,8 @@ func (s *Service) recruitmentView(tx *gorm.DB, r domain.Recruitment, user shared
 		c.Reason = "campus_verification_required"
 	case !scopeAllows(r, i, t):
 		c.Reason = "not_accessible"
+	case r.Seeking:
+		c.Reason = "seeking"
 	case invite != 0:
 		c.InvitationID, c.Reason = invite, "invitation_pending"
 	case c.WaitID != 0:
@@ -521,7 +533,7 @@ func (c Commands) prepareEdit(user, id shared.ID, in *RecruitInput) (domain.Recr
 	if in.Version != r.Version {
 		return r, shared.ErrVersion
 	}
-	if (in.Category != "" && in.Category != r.Category) || (in.JoinMode != "" && in.JoinMode != r.JoinMode) || len(in.Assets) > 3 ||
+	if in.Seeking != r.Seeking || (in.Category != "" && in.Category != r.Category) || (in.JoinMode != "" && in.JoinMode != r.JoinMode) || len(in.Assets) > 3 ||
 		len(in.Contacts) > 0 || in.DraftID != 0 {
 		return r, shared.ErrInvalid
 	}
@@ -701,6 +713,11 @@ func (c Commands) StateRecruitment(user, id shared.ID, action string, version in
 		return r, err
 	}
 	if shared.OneOf(action, "close", "end", "cancel") {
+		if r.Seeking {
+			if err := expireInvites(tx, "source_id=?", r.ID); err != nil {
+				return r, err
+			}
+		}
 		if err := s.invalidateApplications(tx, r.ID, action, nil); err != nil {
 			return r, err
 		}

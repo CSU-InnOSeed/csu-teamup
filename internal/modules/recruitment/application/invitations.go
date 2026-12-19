@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,11 +16,12 @@ import (
 )
 
 type InviteInput struct {
-	RoleID  string    `json:"role_id"`
-	UserID  shared.ID `json:"user_id,string"`
-	Role    string    `json:"role"`
-	Message string    `json:"message"`
-	Version int       `json:"version"`
+	SourceID shared.ID `json:"source_id,string,omitempty"`
+	RoleID   string    `json:"role_id"`
+	UserID   shared.ID `json:"user_id,string"`
+	Role     string    `json:"role"`
+	Message  string    `json:"message"`
+	Version  int       `json:"version"`
 }
 
 type InviteOption struct {
@@ -82,9 +84,18 @@ func (s *Service) invitationOption(tx *gorm.DB, r domain.Recruitment, peer share
 	return option, nil
 }
 
-func (s *Service) InviteOptions(ctx context.Context, user, peer shared.ID) ([]InviteOption, error) {
+func inviteSource(db *gorm.DB, viewer, peer, source shared.ID) (bool, error) {
+	if source == 0 {
+		return visibleCard(db, viewer, peer)
+	}
+	var ok bool
+	err := db.Raw("SELECT EXISTS(SELECT 1 FROM visible_seekers WHERE viewer_id=? AND user_id=? AND source_id=?)", viewer, peer, source).Scan(&ok).Error
+	return ok, err
+}
+
+func (s *Service) InviteOptions(ctx context.Context, user, peer, source shared.ID) ([]InviteOption, error) {
 	db := s.DB.WithContext(ctx)
-	ok, err := visibleCard(db, user, peer)
+	ok, err := inviteSource(db, user, peer, source)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +108,9 @@ func (s *Service) InviteOptions(ctx context.Context, user, peer shared.ID) ([]In
 	}
 	out := make([]InviteOption, 0, len(rows))
 	for _, r := range rows {
+		if r.Seeking || source != 0 && r.Category != "COMPETITION" {
+			continue
+		}
 		v, err := s.invitationOption(db, r, peer)
 		if err != nil {
 			var business *shared.Error
@@ -129,7 +143,10 @@ func (c Commands) Invite(user, id shared.ID, in InviteInput) (domain.Invitation,
 	if r.Version != in.Version {
 		return x, shared.ErrVersion
 	}
-	ok, err := visibleCard(tx, user, in.UserID)
+	if r.Seeking || in.SourceID != 0 && r.Category != "COMPETITION" {
+		return x, shared.ErrInvalid
+	}
+	ok, err := inviteSource(tx, user, in.UserID, in.SourceID)
 	if err != nil {
 		return x, err
 	}
@@ -166,14 +183,19 @@ func (c Commands) Invite(user, id shared.ID, in InviteInput) (domain.Invitation,
 		return x, shared.Problem(409, "application_pending")
 	}
 	x = domain.Invitation{ID: s.ID(), OwnerID: user, UserID: in.UserID, RecruitmentID: id, Role: in.Role, Message: in.Message, Status: "PENDING", ExpiresAt: option.ExpiresAt, CreatedAt: shared.Now(), TermsVersion: r.TermsVersion}
+	x.SourceID = in.SourceID
 	x.RoleID = in.RoleID
 	if err := tx.Create(&x).Error; err != nil {
 		return x, err
 	}
-	return x, s.Notification.Notify(tx, in.UserID, "INVITATION_PENDING", x.ID, id)
+	if err := s.Notification.Notify(tx, in.UserID, "INVITATION_PENDING", x.ID, id); err != nil {
+		return x, err
+	}
+	return x, s.Notification.Notify(tx, x.OwnerID, "INVITATION_SENT", x.ID, id)
 }
 
 type InvitationView struct {
+	UnreadIDs []string `json:"unread_ids,omitempty"`
 	domain.Invitation
 	ServerTime time.Time        `json:"server_time"`
 	Terms      *AdmissionReview `json:"terms,omitempty"`
@@ -200,6 +222,21 @@ func (s *Service) Invitations(ctx context.Context, user shared.ID, sent bool, fo
 	if err := q.Order("id DESC").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	// Link only this viewer's unread invitation events, including later replies.
+	ids := make([]shared.ID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	unread := make(map[shared.ID][]string)
+	if len(ids) > 0 {
+		var events []notify.Notification
+		if err := db.Select("id", "reference").Where("user_id = ? AND read_at IS NULL AND reference IN ? AND type LIKE 'INVITATION!_%' ESCAPE '!'", user, ids).Find(&events).Error; err != nil {
+			return nil, err
+		}
+		for _, event := range events {
+			unread[event.Reference] = append(unread[event.Reference], strconv.FormatInt(int64(event.ID), 10))
+		}
+	}
 	out := make([]InvitationView, 0, len(rows))
 	for _, x := range rows {
 		if x.Status == "PENDING" {
@@ -211,7 +248,7 @@ func (s *Service) Invitations(ctx context.Context, user shared.ID, sent bool, fo
 				x.Status = "INVALIDATED"
 			}
 		}
-		v := InvitationView{Invitation: x, ServerTime: shared.Now()}
+		v := InvitationView{Invitation: x, ServerTime: shared.Now(), UnreadIDs: unread[x.ID]}
 		peer := x.OwnerID
 		if sent {
 			peer = x.UserID
@@ -231,7 +268,7 @@ func (s *Service) Invitations(ctx context.Context, user shared.ID, sent bool, fo
 			if !sent && x.Status == "ACCEPTED" {
 				allowed = membership.ID != 0
 			} else {
-				allowed, err = visibleCard(db, x.OwnerID, x.UserID)
+				allowed, err = inviteSource(db, x.OwnerID, x.UserID, x.SourceID)
 				if err != nil {
 					return nil, err
 				}

@@ -24,6 +24,9 @@ type JoinInput struct {
 }
 
 func (s *Service) eligibility(tx *gorm.DB, r domain.Recruitment, user shared.ID) error {
+	if r.Seeking {
+		return shared.ErrState
+	}
 	if err := s.Account.RequireActive(tx, user); err != nil {
 		return err
 	}

@@ -26,7 +26,7 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		if err := tx.Raw("SELECT COALESCE(MAX(version), 0) FROM schema_versions").Scan(&version).Error; err != nil {
 			return err
 		}
-		if version >= 19 {
+		if version >= 20 {
 			return nil
 		}
 		if version < 1 {
@@ -249,6 +249,12 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 			if err := tx.Exec("INSERT INTO schema_versions VALUES (19)").Error; err != nil {
 				return err
 			}
+		}
+		if version < 20 {
+			if err := recruitmentstore.MigrateSeeking(tx); err != nil {
+				return err
+			}
+			return tx.Exec("INSERT INTO schema_versions VALUES (20)").Error
 		}
 		return nil
 	})

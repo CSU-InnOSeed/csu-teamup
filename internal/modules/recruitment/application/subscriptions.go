@@ -105,7 +105,7 @@ func (c Commands) WriteSubscription(user, id shared.ID, in SubscriptionInput, re
 	if needsUpdate && !(id != 0 && in.Paused && !in.ConfirmUpdate && in.FilterFields == sub.FilterFields) {
 		return v, shared.Problem(409, "subscription_needs_update")
 	}
-	if id == 0 || in.Upgrade {
+	if id == 0 || in.Upgrade || in.Seeking {
 		sub.MatchVersion = 2
 	}
 	if sub.MatchVersion == 1 && (in.Evening || in.FeeType != "" || !shared.OneOf(in.TimeFilter, "", "today", "week", "recurring")) {
@@ -147,7 +147,7 @@ func (s *Service) matches(tx *gorm.DB, sub domain.Subscription, team shared.ID, 
 		return false, err
 	}
 	f := sub.FilterFields
-	q, err := browseQuery(tx, Browse{User: sub.UserID, School: f.SchoolID, Campus: f.CampusID, City: f.CityID, Keyword: f.Keyword, Category: f.Category, Location: f.LocationType, Time: f.TimeFilter, Mode: f.JoinMode, IncludeFull: f.IncludeFull, Fee: f.FeeType, Evening: f.Evening, Legacy: sub.MatchVersion == 1}, i, at)
+	q, err := browseQuery(tx, Browse{User: sub.UserID, School: f.SchoolID, Campus: f.CampusID, City: f.CityID, Keyword: f.Keyword, Category: f.Category, Seeking: f.Seeking, Location: f.LocationType, Time: f.TimeFilter, Mode: f.JoinMode, IncludeFull: f.IncludeFull, Fee: f.FeeType, Evening: f.Evening, Legacy: sub.MatchVersion == 1}, i, at)
 	if err != nil {
 		return false, err
 	}

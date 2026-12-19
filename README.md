@@ -61,7 +61,7 @@ go run ./cmd/teamup
 
 保存 JWT 密钥和数据加密密钥以供重启使用。丢失数据密钥后，已保存的认证材料字段、联系值和草稿无法解密。生产环境使用限制访问的配置文件和 TLS，分别配置 H5 和后台的 CORS 源，按实际入口填写可信代理。多实例需为每个实例配置不同的 `snowflake_node`。校园认证默认有效 12 个月，短信和业务时限默认采用 PRD 基线。
 
-引导管理员从终端安全输入初始密码，只在空管理员表时生效。初始账号拥有 `SYSTEM` 角色，首次登录通过 `POST /admin/api/v1/auth/password` 修改密码并重新登录。用后台角色接口给运营账号分别授予 `VERIFIER`、`MODERATOR`、`USER_ADMIN` 等所需角色；`SYSTEM` 自身没有证件或联系方式读取权限。先录入城市，再录入学校和校区。六个分类随迁移初始化。
+引导管理员从终端安全输入初始密码，只在空管理员表时生效。初始账号拥有 `SYSTEM` 角色，首次登录通过 `POST /admin/api/v1/auth/password` 修改密码并重新登录。用后台角色接口给运营账号分别授予 `VERIFIER`、`MODERATOR`、`USER_ADMIN` 等所需角色；`SYSTEM` 自身没有证件或联系方式读取权限。先录入城市，再录入学校和校区。竞赛、运动、游戏、学习、其他五个分类随迁移初始化。竞赛默认展示队伍招人，查询个人求组队帖使用 category=COMPETITION&seeking=true。省略分类时混合展示。
 
 服务启动时自动迁移，可通过 `go run ./cmd/teamup -migrate` 单独迁移。健康检查使用 `/healthz` 和 `/readyz`，后者检查 PostgreSQL 与 Redis。
 

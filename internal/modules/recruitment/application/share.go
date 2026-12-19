@@ -39,6 +39,11 @@ func (s *Service) Share(ctx context.Context, user, id shared.ID) (map[string]any
 		"time_type": r.TimeType, "time_note": r.TimeNote, "deadline": r.Deadline,
 		"remaining_count": summary(r, state).Remaining, "role": r.Extra["role"], "status": state,
 	}
+	if r.Seeking {
+		public["seeking"] = true
+		public["place"] = r.SchoolName
+		delete(public, "remaining_count")
+	}
 	if r.TimeType == "WEEKLY" {
 		slots, err := remainingSlots(db, r, shared.Now())
 		if err != nil {

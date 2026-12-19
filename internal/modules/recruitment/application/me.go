@@ -162,6 +162,9 @@ func (s *Service) Drafts(ctx context.Context, user shared.ID) ([]DraftView, erro
 		if err := json.Unmarshal(plain, &view.Payload); err != nil {
 			return nil, err
 		}
+		if view.Payload.Category == "INTEREST" {
+			view.Payload.Category = "OTHER"
+		}
 		out = append(out, view)
 	}
 	return out, nil

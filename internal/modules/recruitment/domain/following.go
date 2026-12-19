@@ -49,6 +49,7 @@ func (f Favorite) CapacityEvent(state string, remaining int) string {
 }
 
 type FilterFields struct {
+	Seeking      bool      `json:"seeking,omitempty" gorm:"not null;default:false"`
 	Evening      bool      `json:"evening" gorm:"not null;default:false"`
 	FeeType      string    `json:"fee_type" gorm:"not null;default:''"`
 	SchoolID     shared.ID `json:"school_id,string,omitempty"`
@@ -67,7 +68,7 @@ func (f *FilterFields) Normalize() error {
 	if *f == (FilterFields{}) {
 		return shared.Problem(422, "no_subscription_filters")
 	}
-	if f.SchoolID < 0 || f.CityID < 0 || f.CampusID < 0 || f.CampusID != 0 && f.SchoolID == 0 || f.CityID != 0 && f.SchoolID != 0 ||
+	if f.Seeking && f.Category != "COMPETITION" || f.SchoolID < 0 || f.CityID < 0 || f.CampusID < 0 || f.CampusID != 0 && f.SchoolID == 0 || f.CityID != 0 && f.SchoolID != 0 ||
 		!shared.ValidLength(f.Keyword, 0, 50) || !shared.ValidLength(f.Category, 0, 64) ||
 		!ValidDateFilter(f.TimeFilter, f.Evening) || !shared.OneOf(f.FeeType, "", "FREE", "AA", "OTHER") || !shared.OneOf(f.JoinMode, "", "DIRECT", "APPLICATION") || !shared.OneOf(f.LocationType, "", "ONLINE", "OFFLINE") {
 		return shared.ErrInvalid

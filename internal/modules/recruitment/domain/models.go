@@ -8,6 +8,8 @@ import (
 )
 
 type RecruitmentFields struct {
+	Seeking       bool              `json:"seeking,omitempty" gorm:"not null;default:false"`
+	LinkedCard    bool              `json:"linked_card,omitempty" gorm:"not null;default:false"`
 	RolePlan      []Role            `json:"role_plan,omitempty" gorm:"serializer:json;type:jsonb"`
 	Weekday       int               `json:"weekday,omitempty" gorm:"not null;default:0"`
 	RepeatUntil   string            `json:"repeat_until,omitempty" gorm:"not null;default:''"`

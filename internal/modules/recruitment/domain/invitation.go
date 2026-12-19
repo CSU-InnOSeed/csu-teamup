@@ -55,6 +55,7 @@ func (f *CardFields) Validate(publish bool) error {
 }
 
 type Invitation struct {
+	SourceID      shared.ID  `json:"source_id,string,omitempty" gorm:"not null;default:0"`
 	RoleID        string     `json:"role_id,omitempty" gorm:"not null;default:''"`
 	TermsVersion  int        `json:"-" gorm:"not null;default:1"`
 	ID            shared.ID  `json:"id,string" gorm:"primaryKey;autoIncrement:false"`

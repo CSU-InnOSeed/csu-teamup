@@ -37,6 +37,9 @@ func (s *Service) templateView(row domain.RecruitmentTemplate) (TemplateView, er
 		return v, err
 	}
 	err = json.Unmarshal(jsonBytes, &v.Fields)
+	if v.Fields.Category == "INTEREST" {
+		v.Fields.Category = "OTHER"
+	}
 	return v, err
 }
 func (s *Service) Templates(ctx context.Context, user shared.ID) ([]TemplateView, error) {

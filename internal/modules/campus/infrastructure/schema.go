@@ -21,7 +21,7 @@ func AddConstraints(tx *gorm.DB) error {
 }
 
 func Seed(tx *gorm.DB) error {
-	for code, name := range map[string]string{"COMPETITION": "竞赛", "SPORT": "运动", "INTEREST": "兴趣", "GAME": "游戏", "STUDY": "学习", "OTHER": "其他"} {
+	for code, name := range map[string]string{"COMPETITION": "竞赛", "SPORT": "运动", "GAME": "游戏", "STUDY": "学习", "OTHER": "其他"} {
 		if err := tx.Create(&domain.Category{Code: code, Name: name, Enabled: true, SchemaVersion: 1}).Error; err != nil {
 			return err
 		}

@@ -90,7 +90,7 @@ func (s *Service) Calendar(ctx context.Context, user, team shared.ID, day string
 		}
 	}
 	q := db.Model(&domain.Recruitment{}).Joins("JOIN memberships m ON m.recruitment_id=recruitments.id AND m.left_at IS NULL AND m.user_id=?", user).
-		Where("moderation_status='NORMAL' AND activity_status IN ('ACTIVE','CANCELLED')")
+		Where("NOT recruitments.seeking AND moderation_status='NORMAL' AND activity_status IN ('ACTIVE','CANCELLED')")
 	if team != 0 {
 		q = q.Where("recruitments.id=?", team)
 	}
