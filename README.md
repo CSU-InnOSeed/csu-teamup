@@ -85,6 +85,14 @@ Content-Type: application/json
 
 ## Docker
 
+需要从 Amazon ECR Public 获取基础镜像时，可在后端仓库根目录使用 [deploy/Dockerfile.prod](deploy/Dockerfile.prod)。该文件优先通过 goproxy.cn 下载 Go 模块，将编译并发限制为 2。运行时仍需单独挂载配置文件。
+
+```bash
+docker build --pull=false -f deploy/Dockerfile.prod -t "lumate-api:$(git rev-parse --short HEAD)" .
+```
+
+使用默认 Dockerfile 构建和运行：
+
 ```bash
 docker build -t csu-teamup .
 docker run --rm -p 8080:8080 \
