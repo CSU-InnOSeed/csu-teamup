@@ -11,6 +11,10 @@ type User struct {
 	Email               *string    `json:"email,omitempty" gorm:"uniqueIndex"`
 	Phone               *string    `json:"phone,omitempty" gorm:"uniqueIndex"`
 	Username            *string    `json:"username,omitempty"`
+	PendingUsername     string     `json:"pending_username,omitempty"`
+	UsernameRequestID   shared.ID  `json:"username_request_id,string,omitempty"`
+	UsernameRejected    bool       `json:"username_rejected,omitempty"`
+	NicknameNextAt      *time.Time `json:"nickname_next_at,omitempty"`
 	PasswordHash        []byte     `json:"-"`
 	Nickname            string     `json:"nickname"`
 	AvatarID            shared.ID  `json:"avatar_id,string,omitempty"`

@@ -4,6 +4,7 @@ import (
 	"net/mail"
 	"regexp"
 	"strings"
+	"time"
 
 	"csu-teamup/internal/shared"
 )
@@ -44,16 +45,41 @@ type ProfileChange struct {
 	Skills    *[]string  `json:"skills"`
 }
 
+func ValidNickname(n string) bool {
+	return shared.ValidLength(n, 2, 20) && !mobile.MatchString(n)
+}
+
+var beijing = time.FixedZone("CST", 8*3600)
+
+func (u *User) ChangeNickname(raw string, now time.Time) error {
+	n := strings.TrimSpace(raw)
+	if u.Status != "ACTIVE" {
+		return shared.ErrForbidden
+	}
+	if n == u.Nickname {
+		return nil
+	}
+	if !ValidNickname(n) {
+		return shared.Problem(422, "invalid_nickname")
+	}
+	if u.NicknameNextAt != nil && now.Before(*u.NicknameNextAt) {
+		return shared.Problem(409, "nickname_week_limit")
+	}
+	local := now.In(beijing)
+	next := time.Date(local.Year(), local.Month(), local.Day()+7-(int(local.Weekday())+6)%7, 0, 0, 0, 0, beijing)
+	u.Nickname = n
+	u.NicknameNextAt = &next
+	return nil
+}
+
 func (u *User) UpdateProfile(in ProfileChange) error {
 	if u.Status != "ACTIVE" {
 		return shared.ErrForbidden
 	}
 	if in.Nickname != nil {
-		n := strings.TrimSpace(*in.Nickname)
-		if !shared.ValidLength(n, 2, 20) || mobile.MatchString(n) {
-			return shared.ErrInvalid
+		if err := u.ChangeNickname(*in.Nickname, shared.Now()); err != nil {
+			return err
 		}
-		u.Nickname = n
 	}
 	if in.Bio != nil {
 		if !shared.ValidLength(*in.Bio, 0, 200) {

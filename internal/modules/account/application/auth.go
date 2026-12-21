@@ -187,6 +187,7 @@ type EmailInput struct {
 
 type RegisterInput struct {
 	domain.EmailProof
+	Nickname  string `json:"nickname"`
 	Username  string `json:"username"`
 	Password  string `json:"password"`
 	Agreement string `json:"agreement_version"`
@@ -194,6 +195,7 @@ type RegisterInput struct {
 }
 
 type LoginInput struct {
+	Nickname string `json:"nickname"`
 	Account  string `json:"account"`
 	Password string `json:"password"`
 	ReturnTo string `json:"return_to"`
@@ -452,6 +454,10 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (Tokens, error
 	if err != nil {
 		return Tokens{}, err
 	}
+	nickname := strings.TrimSpace(in.Nickname)
+	if nickname != "" && !domain.ValidNickname(nickname) {
+		return Tokens{}, shared.Problem(422, "invalid_nickname")
+	}
 	hash, err := StudentPasswordHash(in.Password)
 	if err != nil {
 		return Tokens{}, err
@@ -476,12 +482,17 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (Tokens, error
 			} else if taken {
 				return shared.Problem(409, "username_unavailable")
 			}
+			if nickname != "" {
+				if err := u.ChangeNickname(nickname, shared.Now()); err != nil {
+					return err
+				}
+			}
 			u.Username = &username
 			u.PasswordHash = hash
 			u.Agreement = agreement
 			u.AuthVersion++
 			return tx.Model(&u).Updates(map[string]any{
-				"username": username, "password_hash": hash, "agreement": agreement, "auth_version": u.AuthVersion,
+				"nickname": u.Nickname, "nickname_next_at": u.NicknameNextAt, "username": username, "password_hash": hash, "agreement": agreement, "auth_version": u.AuthVersion,
 			}).Error
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			if taken, err := usernameExists(tx, username, 0); err != nil {
@@ -490,7 +501,10 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (Tokens, error
 				return shared.Problem(409, "username_unavailable")
 			}
 			id := s.ID()
-			u = domain.User{ID: id, Email: &email, Username: &username, PasswordHash: hash, Nickname: username,
+			if nickname == "" {
+				nickname = username
+			}
+			u = domain.User{ID: id, Email: &email, Username: &username, PasswordHash: hash, Nickname: nickname,
 				Status: "ACTIVE", AuthVersion: 1, Agreement: agreement}
 			return tx.Create(&u).Error
 		default:
@@ -549,13 +563,23 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Tokens, error) {
 	if u.Status != "ACTIVE" {
 		return Tokens{}, shared.Problem(403, "account_restricted")
 	}
-	if s.SingleLogin {
+	if nickname := strings.TrimSpace(in.Nickname); s.SingleLogin || nickname != "" {
 		err = db.Transaction(func(tx *gorm.DB) error {
 			if err := storage.Lock(tx, &u, u.ID); err != nil {
 				return err
 			}
-			u.AuthVersion++
-			return tx.Model(&u).Update("auth_version", u.AuthVersion).Error
+			if u.Status != "ACTIVE" {
+				return shared.ErrForbidden
+			}
+			if nickname != "" {
+				if err := u.ChangeNickname(nickname, shared.Now()); err != nil {
+					return err
+				}
+			}
+			if s.SingleLogin {
+				u.AuthVersion++
+			}
+			return tx.Model(&u).Select("Nickname", "NicknameNextAt", "AuthVersion").Updates(&u).Error
 		})
 		if err != nil {
 			return Tokens{}, err

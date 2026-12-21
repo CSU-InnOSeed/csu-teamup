@@ -117,6 +117,14 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport
 		v, err := s.MyAccount(transport.Context(c), transport.Actor(c))
 		transport.Reply(c, 200, v, err)
 	})
+	u.POST("/me/username-requests", func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			Username string `json:"username"`
+		}](c, false)
+		if ok {
+			transport.Done(c, s.RequestUsername(transport.Context(c), transport.Actor(c), in.Username))
+		}
+	})
 	u.PATCH("/me", func(c *gin.Context) {
 		in, ok := transport.Body[domain.ProfileChange](c, false)
 		if ok {
@@ -188,6 +196,15 @@ func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Midd
 		}](c, false)
 		if ok {
 			finishSession(c, s.ChangePassword(transport.Context(c), transport.Principal(c), in.Current, in.Next))
+		}
+	})
+	g.POST("/users/:id/username-review", transport.ParameterIDs("id"), middleware.Permission("user:manage"), func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			RequestID shared.ID `json:"request_id,string"`
+			Decision  string    `json:"decision"`
+		}](c, false)
+		if ok {
+			transport.Done(c, s.ReviewUsername(transport.Context(c), transport.Actor(c), transport.IDParam(c, "id"), in.RequestID, in.Decision))
 		}
 	})
 	g.GET("/users", middleware.Permission("user:manage"), func(c *gin.Context) {

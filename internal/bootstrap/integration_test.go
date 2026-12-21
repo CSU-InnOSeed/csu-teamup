@@ -343,6 +343,39 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	if mailAccount["email"] != mailAddress || mailAccount["phone"] != nil || mailAccount["username"] != mailUsername {
 		t.Fatalf("unexpected email account: %v", mailAccount)
 	}
+	t.Run("profile names", func(t *testing.T) {
+		loginBody := map[string]any{"account": mailAddress, "password": studentPassword, "nickname": "测试昵称"}
+		token := object(hit("POST", student+"/auth/login", "", "", loginBody), 200)["access_token"].(string)
+		check(hit("PATCH", student+"/me", token, "", map[string]any{"nickname": "第二次"}), 409)
+		check(hit("PATCH", student+"/me", token, "", map[string]any{"nickname": "测试昵称", "bio": "可正常编辑"}), 200)
+		loginBody["nickname"] = "第二次"
+		check(hit("POST", student+"/auth/login", "", "", loginBody), 409)
+		path := student + "/me/username-requests"
+		change := map[string]any{"username": "newmailstudent"}
+		check(hit("POST", path, token, "", change), 204)
+		check(hit("POST", path, token, "", change), 409)
+		account := func() map[string]any {
+			return object(hit("GET", student+"/me", token, "", nil), 200)["account"].(map[string]any)
+		}
+		pending := account()
+		if pending["username"] != mailUsername || pending["pending_username"] != "newmailstudent" {
+			t.Fatal("pending request changed username")
+		}
+		review := admin + "/users/" + pending["id"].(string) + "/username-review"
+		decision := map[string]any{"decision": "reject", "request_id": pending["username_request_id"]}
+		check(hit("POST", review, ops, "", decision), 204)
+		if account()["username_rejected"] != true {
+			t.Fatal("rejection missing")
+		}
+		check(hit("POST", path, token, "", change), 204)
+		decision["decision"] = "approve"
+		check(hit("POST", review, ops, "", decision), 409)
+		decision["request_id"] = account()["username_request_id"]
+		check(hit("POST", review, ops, "", decision), 204)
+		check(hit("POST", student+"/auth/login", "", "", map[string]any{"account": mailUsername, "password": studentPassword}), 401)
+		mailUsername = "newmailstudent"
+		mailToken = object(hit("POST", student+"/auth/login", "", "", map[string]any{"account": mailUsername, "password": studentPassword}), 200)["access_token"].(string)
+	})
 	object(hit("POST", student+"/auth/login", "", "", map[string]any{"account": mailAddress, "password": studentPassword}), 200)
 	check(hit("POST", student+"/auth/login", "", "", map[string]any{"account": mailUsername, "password": "wrong-student-password"}), 401)
 	check(hit("POST", student+"/auth/login", "", "", map[string]any{"account": "missingstudent", "password": studentPassword}), 401)
