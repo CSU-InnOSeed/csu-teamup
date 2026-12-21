@@ -244,7 +244,7 @@ func browse(c *gin.Context) (app.Browse, bool) {
 	limit, _ := transport.Page(c)
 	return app.Browse{User: transport.Actor(c), School: transport.IDQuery(c, "school_id"), City: transport.IDQuery(c, "city_id"), Campus: transport.IDQuery(c, "campus_id"), Cursor: transport.IDQuery(c, "cursor"),
 		Seeking: c.Query("seeking") == "true", Scope: c.Query("scope"), Category: c.Query("category"), Keyword: c.Query("q"), Location: c.Query("location_type"), Mode: c.Query("join_mode"),
-		Fee: c.Query("fee_type"), Sort: c.Query("sort"), Evening: c.Query("evening") == "true", HideConflicts: c.Query("hide_conflicts") == "true", PageToken: token,
+		Fee: c.Query("fee_type"), Sort: c.Query("sort"), StartAfter: c.Query("start_after"), Evening: c.Query("evening") == "true", HideConflicts: c.Query("hide_conflicts") == "true", PageToken: token,
 		PreferredCity: transport.IDQuery(c, "preferred_city_id"), Time: c.Query("time"), IncludeFull: c.Query("include_full") == "true", Limit: limit}, true
 }
 

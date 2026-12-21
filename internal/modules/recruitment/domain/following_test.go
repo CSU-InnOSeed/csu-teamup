@@ -2,6 +2,34 @@ package domain
 
 import "testing"
 
+func TestMinuteFilters(t *testing.T) {
+	const day = "2028-02-29"
+	for _, f := range []FilterFields{
+		{TimeFilter: day, StartAfter: "24:00"}, {TimeFilter: day, StartAfter: "15:60"},
+		{TimeFilter: day, StartAfter: "9:00"}, {TimeFilter: day, StartAfter: "15:00", Evening: true},
+		{StartAfter: "15:00"}, {TimeFilter: "today", StartAfter: "15:00"},
+		{TimeFilter: "2027-02-29", StartAfter: "15:00"},
+	} {
+		if f.Normalize() == nil {
+			t.Errorf("accepted invalid filter %+v", f)
+		}
+	}
+	key := func(clock string, evening bool) string {
+		f := FilterFields{TimeFilter: day, StartAfter: clock, Evening: evening}
+		if err := f.Normalize(); err != nil {
+			t.Fatal(err)
+		}
+		b, err := f.SubscriptionKey(2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if key("00:00", false) != key("", false) || key("18:00", false) != key("", true) || key("15:07", false) == key("15:08", false) {
+		t.Fatal("incorrect minute equivalence")
+	}
+}
+
 func TestFavoriteTransitions(t *testing.T) {
 	for _, x := range []struct {
 		from, to      string

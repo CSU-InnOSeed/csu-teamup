@@ -208,6 +208,7 @@ func (r *Service) ContactAccess(tx *gorm.DB, user, id shared.ID) (domain.Recruit
 type Browse struct {
 	Seeking                                           bool
 	Fee, Sort, PageToken                              string
+	StartAfter                                        string
 	Evening, HideConflicts, Legacy                    bool
 	User, School, Campus, City, PreferredCity, Cursor shared.ID
 	Scope, Category, Keyword, Location, Mode, Time    string

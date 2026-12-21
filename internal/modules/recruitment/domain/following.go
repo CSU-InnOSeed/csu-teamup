@@ -50,6 +50,7 @@ func (f Favorite) CapacityEvent(state string, remaining int) string {
 
 type FilterFields struct {
 	Seeking      bool      `json:"seeking,omitempty" gorm:"not null;default:false"`
+	StartAfter   string    `json:"start_after,omitempty" gorm:"not null;default:''"`
 	Evening      bool      `json:"evening" gorm:"not null;default:false"`
 	FeeType      string    `json:"fee_type" gorm:"not null;default:''"`
 	SchoolID     shared.ID `json:"school_id,string,omitempty"`
@@ -70,7 +71,7 @@ func (f *FilterFields) Normalize() error {
 	}
 	if f.Seeking && f.Category != "COMPETITION" || f.SchoolID < 0 || f.CityID < 0 || f.CampusID < 0 || f.CampusID != 0 && f.SchoolID == 0 || f.CityID != 0 && f.SchoolID != 0 ||
 		!shared.ValidLength(f.Keyword, 0, 50) || !shared.ValidLength(f.Category, 0, 64) ||
-		!ValidDateFilter(f.TimeFilter, f.Evening) || !shared.OneOf(f.FeeType, "", "FREE", "AA", "OTHER") || !shared.OneOf(f.JoinMode, "", "DIRECT", "APPLICATION") || !shared.OneOf(f.LocationType, "", "ONLINE", "OFFLINE") {
+		!ValidStartFilter(f.TimeFilter, f.StartAfter, f.Evening, f.Seeking) || !shared.OneOf(f.FeeType, "", "FREE", "AA", "OTHER") || !shared.OneOf(f.JoinMode, "", "DIRECT", "APPLICATION") || !shared.OneOf(f.LocationType, "", "ONLINE", "OFFLINE") {
 		return shared.ErrInvalid
 	}
 	return nil
@@ -96,6 +97,17 @@ type SubscriptionMatch struct {
 	UserID         shared.ID `gorm:"index"`
 	Version        int
 	CreatedAt      time.Time
+}
+
+func ValidStartFilter(day, clock string, evening, seeking bool) bool {
+	if clock == "" {
+		return ValidDateFilter(day, evening)
+	}
+	if evening || seeking || len(clock) != 5 {
+		return false
+	}
+	_, err := time.Parse("2006-01-02T15:04", day+"T"+clock)
+	return err == nil
 }
 
 func ValidDateFilter(value string, evening bool) bool {
@@ -132,6 +144,13 @@ func (f FilterFields) SubscriptionKey(matchVersion int) ([]byte, error) {
 			JoinMode     string    `json:"join_mode"`
 			IncludeFull  bool      `json:"include_full"`
 		}{f.SchoolID, f.CampusID, f.CityID, f.Category, strings.ToLower(f.Keyword), f.TimeFilter, f.LocationType, f.JoinMode, f.IncludeFull})
+	}
+	// Preserve existing fingerprints for equivalent all-day and evening rules.
+	switch f.StartAfter {
+	case "00:00":
+		f.StartAfter = ""
+	case "18:00":
+		f.StartAfter, f.Evening = "", true
 	}
 	f.Keyword = strings.Join(SearchTerms(f.Keyword), " ")
 	return json.Marshal([]any{matchVersion, f})

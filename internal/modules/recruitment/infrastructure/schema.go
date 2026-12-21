@@ -17,6 +17,15 @@ func MigrateFollowing(tx *gorm.DB) error {
 	return tx.AutoMigrate(&domain.Favorite{}, &domain.FavoriteEvent{}, &domain.Subscription{}, &domain.SubscriptionMatch{})
 }
 
+func MigrateStartAfter(tx *gorm.DB) error {
+	for _, table := range []string{"subscriptions", "discovery_resumes"} {
+		if err := tx.Exec("ALTER TABLE " + table + " ADD COLUMN IF NOT EXISTS start_after text NOT NULL DEFAULT ''").Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func MigrateSearch(tx *gorm.DB) error {
 	if err := tx.AutoMigrate(&domain.Subscription{}, &domain.DiscoveryResume{}); err != nil {
 		return err

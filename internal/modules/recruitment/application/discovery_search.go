@@ -63,7 +63,7 @@ func searchWindow(value string, now time.Time) (time.Time, time.Time, error) {
 }
 
 func filterSessions(q *gorm.DB, p Browse, now time.Time) (*gorm.DB, error) {
-	if !domain.ValidDateFilter(p.Time, p.Evening) || !shared.OneOf(p.Fee, "", "FREE", "AA", "OTHER") ||
+	if !domain.ValidStartFilter(p.Time, p.StartAfter, p.Evening, p.Seeking) || !shared.OneOf(p.Fee, "", "FREE", "AA", "OTHER") ||
 		!shared.OneOf(p.Sort, "", "start") || !shared.ValidLength(strings.TrimSpace(p.Keyword), 0, 50) || p.HideConflicts && p.User == 0 {
 		return nil, shared.ErrInvalid
 	}
@@ -86,6 +86,12 @@ func filterSessions(q *gorm.DB, p Browse, now time.Time) (*gorm.DB, error) {
 		from, to, err := searchWindow(p.Time, now)
 		if err != nil {
 			return nil, err
+		}
+		if p.StartAfter != "" {
+			from, err = time.ParseInLocation("2006-01-02T15:04", p.Time+"T"+p.StartAfter, shared.Shanghai())
+			if err != nil {
+				return nil, shared.ErrInvalid
+			}
 		}
 		where("slot.start_at>=? AND slot.start_at<?", from, to)
 	}
