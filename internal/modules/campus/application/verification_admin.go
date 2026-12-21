@@ -11,7 +11,8 @@ import (
 )
 
 func (s *Service) RevokeIdentity(ctx context.Context, admin, user shared.ID, reason string) error {
-	if !shared.ValidLength(strings.TrimSpace(reason), 1, 300) {
+	reason = strings.TrimSpace(reason)
+	if !shared.ValidLength(reason, 1, 300) {
 		return shared.ErrInvalid
 	}
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -28,7 +29,13 @@ func (s *Service) RevokeIdentity(ctx context.Context, admin, user shared.ID, rea
 		if i.RevokedAt != nil {
 			return nil
 		}
-		if err := tx.Model(&i).Update("revoked_at", shared.Now()).Error; err != nil {
+		t := shared.Now()
+		if err := tx.Model(&i).Update("revoked_at", t).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&domain.Verification{}).Where("id=? AND status='APPROVED'", i.VerificationID).Updates(map[string]any{
+			"status": "REVOKED", "reason": reason, "decided_at": t, "reviewer_id": admin, "version": gorm.Expr("version+1"),
+		}).Error; err != nil {
 			return err
 		}
 		if err := s.Recruitment.PauseOwned(tx, user); err != nil {
