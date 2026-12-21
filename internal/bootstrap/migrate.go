@@ -26,7 +26,7 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		if err := tx.Raw("SELECT COALESCE(MAX(version), 0) FROM schema_versions").Scan(&version).Error; err != nil {
 			return err
 		}
-		if version >= 22 {
+		if version >= 23 {
 			return nil
 		}
 		if version < 1 {
@@ -273,7 +273,15 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
  ADD COLUMN IF NOT EXISTS nickname_next_at timestamptz`).Error; err != nil {
 				return err
 			}
-			return tx.Exec("INSERT INTO schema_versions VALUES (22)").Error
+			if err := tx.Exec("INSERT INTO schema_versions VALUES (22)").Error; err != nil {
+				return err
+			}
+		}
+		if version < 23 {
+			if err := campusstore.MigrateRevokedVerifications(tx); err != nil {
+				return err
+			}
+			return tx.Exec("INSERT INTO schema_versions VALUES (23)").Error
 		}
 		return nil
 	})
