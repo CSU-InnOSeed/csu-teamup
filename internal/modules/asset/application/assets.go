@@ -8,7 +8,6 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
-	"image/png"
 	"io"
 	"time"
 
@@ -36,38 +35,16 @@ func (s *Service) Upload(ctx context.Context, user shared.ID, purpose string, bo
 	default:
 		return domain.Asset{}, shared.ErrInvalid
 	}
-	data, err := io.ReadAll(io.LimitReader(body, limit+1))
-	if err != nil {
-		return domain.Asset{}, shared.ErrInvalid
-	}
-	size, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || int64(len(data)) > limit || size.Width < 1 || size.Height < 1 || int64(size.Width)*int64(size.Height) > 24_000_000 {
-		return domain.Asset{}, shared.Problem(422, "invalid_image")
-	}
-	src, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return domain.Asset{}, shared.Problem(422, "invalid_image")
-	}
-	var clean bytes.Buffer
-	mime := "image/png"
-	if format == "jpeg" {
-		mime = "image/jpeg"
-		err = jpeg.Encode(&clean, src, &jpeg.Options{Quality: 90})
-	} else {
-		err = png.Encode(&clean, src)
-	}
+	clean, mime, err := prepareImage(ctx, body, limit, purpose)
 	if err != nil {
 		return domain.Asset{}, err
 	}
-	if int64(clean.Len()) > limit {
-		return domain.Asset{}, shared.Problem(422, "image_too_large_after_processing")
-	}
 	expiry := shared.Now().Add(24 * time.Hour)
-	a := domain.Asset{ID: s.ID(), OwnerID: user, Purpose: purpose, MIME: mime, Size: int64(clean.Len()), DeleteAfter: &expiry}
+	a := domain.Asset{ID: s.ID(), OwnerID: user, Purpose: purpose, MIME: mime, Size: int64(len(clean)), DeleteAfter: &expiry}
 	if err := s.DB.WithContext(ctx).Create(&a).Error; err != nil {
 		return domain.Asset{}, err
 	}
-	if err := s.Objects.Put(ctx, assetKey(a.ID), mime, clean.Bytes()); err != nil {
+	if err := s.Objects.Put(ctx, assetKey(a.ID), mime, clean); err != nil {
 		return domain.Asset{}, shared.ErrUnavailable
 	}
 	a.Ready = true
@@ -75,6 +52,28 @@ func (s *Service) Upload(ctx context.Context, user shared.ID, purpose string, bo
 		return domain.Asset{}, err
 	}
 	return a, nil
+}
+
+func prepareImage(ctx context.Context, body io.Reader, limit int64, purpose string) ([]byte, string, error) {
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, "", shared.ErrInvalid
+	}
+	if int64(len(data)) > limit {
+		return nil, "", shared.Problem(422, "image_too_large")
+	}
+	size, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "jpeg" && format != "png") || size.Width < 1 || size.Height < 1 {
+		return nil, "", shared.Problem(422, "invalid_image")
+	}
+	if int64(size.Width)*int64(size.Height) > 24_000_000 {
+		return nil, "", shared.Problem(422, "image_too_many_pixels")
+	}
+	src, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, "", shared.Problem(422, "invalid_image")
+	}
+	return encodeImage(ctx, src, format, limit, purpose)
 }
 
 func (s *Service) ReadableAsset(ctx context.Context, user, id, contextID shared.ID) (domain.Asset, error) {
@@ -145,7 +144,8 @@ func (s *Service) ReviewAsset(ctx context.Context, admin, id, parent shared.ID, 
 		return domain.File{}, shared.ErrUnavailable
 	}
 	dst := image.NewRGBA(src.Bounds())
-	draw.Copy(dst, dst.Bounds().Min, src, src.Bounds(), draw.Src, nil)
+	draw.Draw(dst, dst.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.Copy(dst, dst.Bounds().Min, src, src.Bounds(), draw.Over, nil)
 	label := fmt.Sprintf("Reviewer %d | %s", admin, shared.Now().In(shared.Shanghai()).Format(time.DateTime))
 	face := basicfont.Face7x13
 	w := font.MeasureString(face, label).Ceil() + 12
@@ -156,7 +156,7 @@ func (s *Service) ReviewAsset(ctx context.Context, admin, id, parent shared.ID, 
 		d.DrawString(label)
 	}
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 88}); err != nil {
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 94}); err != nil {
 		return domain.File{}, err
 	}
 	return domain.File{Body: io.NopCloser(&buf), MIME: "image/jpeg"}, nil

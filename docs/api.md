@@ -114,7 +114,7 @@
 | POST `/verification-requests` | `school_id, campus_id, name, student_no, asset_ids, consent_version, note?, card_expires_at?` |
 | GET `/verification-requests/:id` | 仅本人，包含提交的结构化资料与受控图片 ID |
 | POST `/verification-requests/:id/withdraw` | `version` |
-| POST `/assets?purpose=VERIFICATION` | multipart 的首个字段为 `file`。目的还可选 `AVATAR, RECRUITMENT, CONTACT, REPORT, FEEDBACK` |
+| POST `/assets?purpose=VERIFICATION` | multipart 的首个字段为 `file`。目的还可选 `AVATAR, RECRUITMENT, CONTACT, REPORT, FEEDBACK`。浏览器可选 20 MiB 以内原图，按需处理后逐张发送。接口接收 JPG、PNG，头像上限 5 MiB，其余 10 MiB，最多 2400 万像素。服务端去除元数据，优先保留认证和二维码细节，重编码超限时逐步调整质量和尺寸。422 区分 `image_too_large`、`image_too_many_pixels`、`invalid_image`、`image_too_large_after_processing`。 |
 | GET `/assets/:id/content?context=` | 根据上传目的检查当前访问权限；读取他人的头像时传招募上下文 ID。已绑定头像和招募图片支持私有缓存，每次重新鉴权后按 `If-None-Match` 返回 304 或图片内容，其余图片保持 `no-store`。 |
 | GET `/me/drafts` / POST `/me/drafts` | 本人草稿列表／新建。请求为 `{"payload":{...}}`，支持不完整招募字段 |
 | PATCH / DELETE `/me/drafts/:id` | PATCH 传 `version, payload`，DELETE 传 `version` |
