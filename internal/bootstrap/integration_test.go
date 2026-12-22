@@ -38,14 +38,18 @@ import (
 var testConfig = flag.String("teamup.test-config", "", "YAML configuration for disposable integration services")
 
 type recordedMail struct {
-	mu      *sync.Mutex
-	proofs  map[string]string
-	notices *[]string
+	reviewRecipients *[]string
+	mu               *sync.Mutex
+	proofs           map[string]string
+	notices          *[]string
 }
 
-func (m recordedMail) SendNotice(_ context.Context, _ string, subject, body string) error {
+func (m recordedMail) SendNotice(_ context.Context, to string, subject, body string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.reviewRecipients != nil && subject == "麓伴 · 收到新的校园认证申请" {
+		*m.reviewRecipients = append(*m.reviewRecipients, to)
+	}
 	if m.notices != nil {
 		*m.notices = append(*m.notices, subject+" "+body)
 	}
@@ -75,6 +79,8 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	var mu sync.Mutex
 	proofs := make(map[string]string)
 	var deliveries []string
+	var reviewRecipients []string
+	reviewers := []string{"a@example.org", "b@example.org", "c@example.org", "d@example.org"}
 	files := make(map[string][]byte)
 	failDelete := false
 	providers := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +162,8 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	}
 	modules := bootstrap.Assemble(bootstrap.Dependencies{DB: db, Redis: kv, Node: node, Secret: bytes.Repeat([]byte{1}, 32), DataKey: bytes.Repeat([]byte{2}, 32),
 		SMS:  accountstore.SMS{URL: providers.URL + "/send", Token: "integration-only", Client: providers.Client()},
-		Mail: recordedMail{mu: &mu, proofs: proofs, notices: &deliveries}, Website: "https://example.org",
+		Mail: recordedMail{mu: &mu, proofs: proofs, notices: &deliveries, reviewRecipients: &reviewRecipients}, Website: "https://example.org",
+		VerificationReviewers: append(reviewers, "A@example.org"),
 		Objects: assetstore.S3{Endpoint: endpoint, Bucket: "private", Region: "us-east-1", PathStyle: true,
 			Credentials: aws.Credentials{AccessKeyID: "test", SecretAccessKey: "test"}, Client: providers.Client()}})
 	gin.SetMode(gin.TestMode)
@@ -460,10 +467,33 @@ func TestStudentAndAdminJourney(t *testing.T) {
 		return object(w, 201)["id"].(string)
 	}
 	approve := func(token, studentNo, schoolID, campusID string, allowed bool) {
+		before := len(reviewRecipients)
 		image := upload(token, "VERIFICATION")
-		verification := object(hit("POST", student+"/verification-requests", token, "", map[string]any{
+		input := map[string]any{
 			"school_id": schoolID, "campus_id": campusID, "name": "测试同学", "student_no": studentNo, "consent_version": "test", "asset_ids": []string{image},
-		}), 201)
+		}
+		verification := object(hit("POST", student+"/verification-requests", token, "", input), 201)
+		if studentNo == "000002" && allowed {
+			check(hit("POST", student+"/verification-requests", token, "", input), 409)
+		}
+		if len(reviewRecipients) != before {
+			t.Fatal("review email sent synchronously")
+		}
+		for range 2 {
+			if err := modules.Notification.Deliver(ctx, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(reviewRecipients[before:], reviewers) {
+			t.Fatalf("expected four independent review emails, got %v", reviewRecipients[before:])
+		}
+		for _, notice := range deliveries[len(deliveries)-4:] {
+			redacted := strings.ReplaceAll(notice, verification["id"].(string), "")
+			if !strings.Contains(notice, "https://example.org/admin/verification-requests/"+verification["id"].(string)) ||
+				strings.Contains(redacted, studentNo) || strings.Contains(notice, "测试同学") || strings.Contains(notice, "@") {
+				t.Fatal("unexpected verification mail content")
+			}
+		}
 		if !allowed {
 			check(hit("POST", admin+"/verification-requests/"+verification["id"].(string)+"/approve", ops, "", map[string]any{"version": 1}), 409)
 			return

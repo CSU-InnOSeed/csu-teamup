@@ -15,6 +15,7 @@ func TestLoadConfigFromYAML(t *testing.T) {
 	}
 	key := strings.Repeat("k", 32)
 	config := strings.NewReplacer(
+		"verification_reviewers: []", "verification_reviewers: [one@example.org, two@example.org]",
 		"REPLACE_WITH_OPENSSL_RAND_BASE64_32", base64.StdEncoding.EncodeToString([]byte(key)),
 		"session_token: \"\"", "session_token: test-session-token",
 		"enabled: false", "enabled: true",
@@ -28,6 +29,15 @@ func TestLoadConfigFromYAML(t *testing.T) {
 	cfg, err := LoadConfig(path, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(cfg.VerificationReviewers) != 2 || cfg.VerificationReviewers[1] != "two@example.org" {
+		t.Fatal("review recipients not loaded")
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(config, "one@example.org", "invalid", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path, true); err == nil {
+		t.Fatal("invalid reviewer email accepted")
 	}
 	if !strings.Contains(cfg.Postgres, "@localhost:5432/teamup") || cfg.SMS.Token != "YOUR_SMS_GATEWAY_TOKEN" ||
 		cfg.Mail.Mode != "smtp" || cfg.Mail.Host != "smtp.example.com" || cfg.Mail.Port != 465 {

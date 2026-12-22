@@ -83,7 +83,10 @@ func (s *Service) VerifySubmit(ctx context.Context, user shared.ID, in Verificat
 		if err := tx.Create(&v).Error; err != nil {
 			return err
 		}
-		return s.Bindings.BindAssets(tx, user, v.ID, assetdomain.AssetVerification, ids)
+		if err := s.Bindings.BindAssets(tx, user, v.ID, assetdomain.AssetVerification, ids); err != nil {
+			return err
+		}
+		return s.Notification.EnqueueVerificationReview(tx, v.ID)
 	})
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		err = shared.Problem(409, "verification_pending")

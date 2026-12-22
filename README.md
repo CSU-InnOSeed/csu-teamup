@@ -83,6 +83,12 @@ Content-Type: application/json
 
 **观测**使用结构化 slog 记录请求路由、结果、耗时和 trace ID，关闭敏感请求内容记录。在 YAML 中设置 `trace.enabled: true`、填写完整的 `trace.endpoint`（通常以 `/v1/traces` 结尾）及所需的 `trace.headers` 后可向 Collector 导出请求、外部依赖和后台维护的 trace。后台概览及清理任务接口可查看处理积压、待注销和清理失败。
 
+### 校园认证审核邮件
+
+在后端运行配置的顶层设置 `verification_reviewers`，例如 `verification_reviewers: [reviewer@example.org]`。省略或设为 `[]` 时关闭。真实地址只写入部署配置。确认 `mail.mode` 为 `smtp`，且 `website` 的 `/admin/verification-requests/:id` 能进入管理端。配置在启动时读取，旧版程序不识别该字段，回退旧版时需同时恢复配置。
+
+每份成功提交的新申请按收件地址分别入队，地址大小写不影响去重。每分钟运行的邮件任务负责投递，临时失败沿用队列重试规则。收件人被移除后，尚未发送的任务会跳过。提醒包含申请编号、北京时间及审核链接，无证件和申请人资料。收件人仍需相应后台权限。可按 `mail_tasks.kind = 'VERIFICATION_REVIEW'` 查看投递状态。
+
 ## Docker
 
 需要从 Amazon ECR Public 获取基础镜像时，可在后端仓库根目录使用 [deploy/Dockerfile.prod](deploy/Dockerfile.prod)。该文件优先通过 goproxy.cn 下载 Go 模块，将编译并发限制为 2。运行时仍需单独挂载配置文件。

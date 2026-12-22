@@ -14,6 +14,26 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const verificationReview = "VERIFICATION_REVIEW"
+
+// 审核提醒不属于申请人的个人邮件。每份申请和收件邮箱只入队一次。
+func (s *Service) EnqueueVerificationReview(tx *gorm.DB, id shared.ID) error {
+	if len(s.VerificationReviewers) == 0 {
+		return nil
+	}
+	now := shared.Now()
+	jobs := make([]domain.MailTask, 0, len(s.VerificationReviewers))
+	for _, to := range s.VerificationReviewers {
+		digest := s.Cipher.Digest(strings.ToLower(to))
+		jobs = append(jobs, domain.MailTask{
+			ID: s.ID(), Kind: verificationReview, Reference: id, Recipient: digest,
+			EventKey: fmt.Sprintf("%s:%d:%s", verificationReview, id, digest),
+			Status:   "QUEUED", DueAt: now, CreatedAt: now,
+		})
+	}
+	return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "event_key"}}, DoNothing: true}).Create(&jobs).Error
+}
+
 func (s *Service) Preferences(tx *gorm.DB, id shared.ID) (domain.Preferences, error) {
 	var p domain.Preferences
 	res := tx.Where("user_id=?", id).Limit(1).Find(&p)
@@ -228,6 +248,18 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 			skip := func(reason string) error {
 				return tx.Model(&job).Updates(map[string]any{"status": "SKIPPED", "reason": reason}).Error
 			}
+			claim := func(to, title string) error {
+				target, subject = to, title
+				return tx.Model(&job).Updates(map[string]any{"status": "SENDING", "attempts": job.Attempts + 1}).Error
+			}
+			if job.Kind == verificationReview {
+				for _, to := range s.VerificationReviewers {
+					if s.Cipher.Digest(strings.ToLower(to)) == job.Recipient {
+						return claim(to, "收到新的校园认证申请")
+					}
+				}
+				return skip("reviewer_removed")
+			}
 			p, err := s.Preferences(tx, job.UserID)
 			if err != nil {
 				return err
@@ -252,8 +284,7 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 			if title == "" {
 				return skip("obsolete")
 			}
-			target, subject = to, title
-			return tx.Model(&job).Updates(map[string]any{"status": "SENDING", "attempts": job.Attempts + 1}).Error
+			return claim(to, title)
 		})
 		if err != nil || job.ID == 0 {
 			return err
@@ -262,7 +293,16 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 			continue
 		}
 		site := strings.TrimRight(s.Website, "/")
-		body := fmt.Sprintf("%s\n发生时间 %s（北京时间）\n\n前往麓伴查看 %s%s\n管理通知偏好 %s/me/settings\n", subject, job.CreatedAt.In(shared.Shanghai()).Format("2006-01-02 15:04"), site, mailPath(job), site)
+		stamp := job.CreatedAt.In(shared.Shanghai()).Format("2006-01-02 15:04")
+		var body string
+		if job.Kind == verificationReview {
+			body = fmt.Sprintf("有一份新的校园认证申请，请登录麓伴管理后台审核。\n提交时间 %s（北京时间）\n申请编号 %d\n\n如已处理，请忽略此邮件。\n", stamp, job.Reference)
+			if site != "" {
+				body += fmt.Sprintf("查看申请 %s/admin/verification-requests/%d\n", site, job.Reference)
+			}
+		} else {
+			body = fmt.Sprintf("%s\n发生时间 %s（北京时间）\n\n前往麓伴查看 %s%s\n管理通知偏好 %s/me/settings\n", subject, stamp, site, mailPath(job), site)
+		}
 		sendErr := s.Mailer.SendNotice(ctx, target, "麓伴 · "+subject, body)
 		update := deliveryResult(sendErr, job.Attempts, now)
 		if err = db.Model(&job).Where("status='SENDING'").Updates(update).Error; err != nil {
