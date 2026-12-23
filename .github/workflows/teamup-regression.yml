@@ -1,0 +1,81 @@
+name: 麓伴前后端配对验收
+on:
+  workflow_dispatch:
+    inputs:
+      backend_sha:
+        description: 对应后端的完整提交号，留空使用本次配对记录
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: teamup_test
+          POSTGRES_PASSWORD: isolated_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U teamup_test -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    defaults:
+      run:
+        working-directory: csu-teamup-frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: csu-teamup-frontend
+          persist-credentials: false
+      - name: 读取配套版本
+        id: pair
+        env:
+          SELECTED: ${{ inputs.backend_sha }}
+        run: |
+          revision="${SELECTED:-$(cat tests/e2e/backend-revision)}"
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: CSU-InnOSeed/csu-teamup
+          ref: ${{ steps.pair.outputs.sha }}
+          token: ${{ secrets.TEAMUP_BACKEND_READ_TOKEN || github.token }}
+          path: csu-teamup
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: csu-teamup/go.mod
+          cache-dependency-path: csu-teamup/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: csu-teamup-frontend/package-lock.json
+      - name: 后端单元测试与静态检查
+        working-directory: csu-teamup
+        run: |
+          go test ./...
+          go vet ./...
+      - name: 前端测试、检查与生产构建
+        run: |
+          npm ci
+          npm test
+          npm run lint
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: 分模块独立验收与连续两轮回归
+        env:
+          TEAMUP_E2E_POSTGRES: postgresql://teamup_test:isolated_ci@127.0.0.1:5432/postgres?sslmode=disable
+          TEAMUP_E2E_REDIS: redis://127.0.0.1:6379/15
+        run: npm run test:e2e:ci

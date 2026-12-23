@@ -1,0 +1,192 @@
+.app-shell .search-box input:not([type='checkbox']):not([type='radio']) {
+  background: transparent;
+  border: 0;
+  padding-inline: 0;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+@media (min-width: 720px) {
+  .app-shell {
+    max-width: 580px;
+  }
+  .bottom-nav,
+  .bottom-actions {
+    width: min(100%, 580px);
+  }
+  .page {
+    padding-inline: 22px;
+  }
+  .page-header {
+    padding-inline: 24px;
+  }
+  .discover-top {
+    padding-inline: 22px;
+  }
+  .discover-publish {
+    right: max(22px, calc((100vw - 580px) / 2 + 22px));
+  }
+}
+@media (width < 900px) {
+  .discover-controls {
+    padding-top: 8px;
+    row-gap: 4px;
+    margin-bottom: 8px;
+  }
+  .discover-query {
+    min-height: 38px;
+  }
+  .discover-query .school-picker {
+    min-height: 36px;
+    font-size: 13px;
+  }
+  .app-shell .discover-query .search-box input,
+  .discover-query .search-box .link-button {
+    min-height: 36px;
+    padding-block: 5px;
+  }
+  .categories button {
+    min-height: 36px;
+    font-size: 15px;
+  }
+  .browse-filters {
+    padding-block: 3px 5px;
+  }
+  .browse-filters button {
+    min-height: 30px;
+    font-size: 13px;
+  }
+  .discover-feed-results {
+    gap: 8px;
+  }
+  .app-shell .discover-page .team-card {
+    padding: 10px 14px;
+  }
+  .app-shell .discover-page .team-card h2 {
+    margin: 4px 0 6px;
+    font-size: 17px;
+    line-height: 1.4;
+  }
+  .discover-page .team-needs {
+    margin: -2px 0 6px;
+    font-size: 13px;
+  }
+  .discover-page .team-meta {
+    line-height: 1.4;
+  }
+  .discover-page .team-meta + .team-meta {
+    margin-top: 2px;
+  }
+  .discover-page .team-meta:has(+ .team-foot) {
+    margin-bottom: 2px;
+  }
+  .discover-page .team-foot {
+    padding-top: 13px;
+  }
+  .discover-page:not([hidden]):has(.feed-empty) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+  .discover-page .tab-page:has(.feed-empty) {
+    flex: 1;
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .feed-empty {
+    padding-block: 10px 18px;
+  }
+  .campus-scene {
+    width: min(72%, 31dvh, 246px);
+  }
+  .feed-empty h2 {
+    font-size: 17px;
+    margin: 12px 0 5px;
+  }
+  .feed-empty p {
+    font-size: 13px;
+    line-height: 1.55;
+    margin-bottom: 14px;
+  }
+  .feed-empty :is(.button, .link-button) {
+    font-size: 14px;
+    min-height: 40px;
+  }
+  .bottom-nav {
+    padding-block: 4px calc(4px + env(safe-area-inset-bottom));
+  }
+  .bottom-nav a {
+    min-height: 46px;
+    gap: 2px;
+    line-height: 1.25;
+  }
+  .bottom-nav .nav-icon {
+    display: flex;
+  }
+  .discover-page .tab-page {
+    padding-bottom: calc(67px + env(safe-area-inset-bottom));
+  }
+  .discover-page .tab-page:not(:has(.feed-empty)) {
+    padding-bottom: calc(112px + env(safe-area-inset-bottom));
+  }
+}
+@media (width < 900px) and (height <= 500px) {
+  .discover-controls {
+    top: -48px;
+  }
+}
+@media (max-width: 359px) {
+  .page,
+  .discover-top {
+    padding-inline: 12px;
+  }
+  .discover-publish {
+    right: 12px;
+  }
+  .categories button { font-size: 14px; }
+  .team-top,
+  .team-top .inline {
+    column-gap: 5px;
+  }
+  .columns {
+    grid-template-columns: 1fr;
+  }
+}
+.highlight {
+  outline: 2px solid #86a1ff;
+}
+.team-meta + .notice-body {
+  margin-top: 4px;
+}
+.toolbar + .banner {
+  margin-bottom: 10px;
+}
+.panel > .badge + .stack,
+.panel .photo-grid,
+.panel > p + .button,
+.panel > p + .inline {
+  margin-top: 12px;
+}
+.verification-icon {
+  background: #e5f6ed;
+  color: var(--green);
+}
+.notice-body .unread-dot {
+  margin-right: 4px;
+}
+.notice-team {
+  margin-top: 9px;
+  font-size: 0.92rem;
+}
