@@ -1,0 +1,32 @@
+.calendar-day > h2 {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.calendar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.calendar-row:last-child {
+  padding-bottom: 0;
+}
+.calendar-entry {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.calendar-entry time {
+  font-size: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.calendar-entry strong {
+  font-size: 17px;
+}
+.calendar-row:hover .calendar-entry strong {
+  text-decoration: underline;
+}

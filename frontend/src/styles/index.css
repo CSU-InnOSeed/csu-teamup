@@ -1,0 +1,11 @@
+@import '@fontsource-variable/inter/index.css';
+@import '@fontsource-variable/noto-sans-sc/index.css';
+@import './base.css';
+@import './navigation.css';
+@import './content.css';
+@import './discover.css';
+@import './forms.css';
+@import './details.css';
+@import './chat.css';
+@import './responsive.css';
+@import './desktop.css';
