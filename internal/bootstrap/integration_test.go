@@ -500,7 +500,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 		}
 		id := verification["id"].(string)
 		if studentNo == "000002" {
-			queue := array(hit("GET", admin+"/verification-requests", ops, "", nil), 200)
+			queue := array(hit("GET", admin+"/verification-requests?status=PENDING", ops, "", nil), 200)
 			if len(queue) != 1 || queue[0]["id"] != id || queue[0]["document"] != nil || queue[0]["student_no"] != nil {
 				t.Fatal("unexpected verification queue")
 			}

@@ -65,7 +65,7 @@ func RegisterStudent(r, u *gin.RouterGroup, s *app.Service) {
 func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Middleware) {
 	g.GET("/verification-requests", middleware.Permission("verification:read"), func(c *gin.Context) {
 		l, o := transport.Page(c)
-		v, err := s.VerificationQueue(transport.Context(c), c.DefaultQuery("status", "PENDING"), l, o)
+		v, err := s.VerificationQueue(transport.Context(c), c.Query("status"), l, o)
 		transport.Reply(c, 200, v, err)
 	})
 	g.GET("/verification-requests/:id", transport.ParameterIDs("id"), middleware.Permission("verification:material"), func(c *gin.Context) {

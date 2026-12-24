@@ -1,4 +1,4 @@
-import { categoryNames, statusNames } from '../../shared/model'
+import { categoryNames, statusNames, verificationStatusNames } from '../../shared/model'
 import { When } from '../../shared/ui/When'
 
 type BasicRow = Record<string, string | number | boolean | null | undefined>
@@ -28,7 +28,7 @@ export const listConfig: Record<
       ['created_at', '提交时间'],
       ['review_by', '处理期限'],
     ],
-    statuses: { PENDING: '待审核', APPROVED: '已通过', REJECTED: '已退回', WITHDRAWN: '已撤回', REVOKED: '已撤销' },
+    statuses: { '': '全部', ...verificationStatusNames },
     defaultStatus: 'PENDING',
   },
   recruitments: {

@@ -56,6 +56,13 @@ export const statusNames: Record<string, string> = {
   RESOLVED: '已处理',
   DISMISSED: '不成立',
 }
+export const verificationStatusNames: Record<string, string> = {
+  PENDING: '待审核',
+  APPROVED: '已通过',
+  REJECTED: '已退回',
+  WITHDRAWN: '已撤回',
+  REVOKED: '已撤销',
+}
 export const visibilityNames: Record<string, string> = {
   SCHOOL: '本校可见',
   CITY: '本市可见',
