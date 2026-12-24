@@ -5,6 +5,7 @@ import (
 	app "csu-teamup/internal/modules/governance/application"
 	"csu-teamup/internal/modules/governance/domain"
 	transport "csu-teamup/internal/platform/http"
+	"csu-teamup/internal/shared"
 	"github.com/gin-gonic/gin"
 )
 
@@ -117,6 +118,25 @@ func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Midd
 	g.GET("/audit/mine", func(c *gin.Context) {
 		l, o := transport.Page(c)
 		v, err := s.AuditLog(transport.Context(c), transport.Actor(c), transport.IDQuery(c, "object_id"), c.Query("action"), l, o)
+		transport.Reply(c, 200, v, err)
+	})
+	g.GET("/policy/verification-mail", middleware.Permission("rbac:manage"), func(c *gin.Context) {
+		v, err := s.ReviewMail(transport.Context(c))
+		transport.Reply(c, 200, v, err)
+	})
+	g.PUT("/policy/verification-mail", middleware.Permission("rbac:manage"), func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			Enabled *bool `json:"enabled"`
+			Version int   `json:"version"`
+		}](c, false)
+		if !ok {
+			return
+		}
+		if in.Enabled == nil || in.Version < 1 {
+			transport.Fail(c, shared.ErrInvalid)
+			return
+		}
+		v, err := s.SetReviewMail(transport.Context(c), transport.Actor(c), *in.Enabled, in.Version)
 		transport.Reply(c, 200, v, err)
 	})
 	g.GET("/policy", middleware.Permission("rbac:manage"), func(c *gin.Context) {

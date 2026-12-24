@@ -80,7 +80,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	proofs := make(map[string]string)
 	var deliveries []string
 	var reviewRecipients []string
-	reviewers := []string{"a@example.org", "b@example.org", "c@example.org", "d@example.org"}
+	reviewers := []string{"a@example.org", "b@example.org", "c@example.org", "d@example.org", "e@example.org"}
 	files := make(map[string][]byte)
 	failDelete := false
 	providers := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -485,9 +485,9 @@ func TestStudentAndAdminJourney(t *testing.T) {
 			}
 		}
 		if !slices.Equal(reviewRecipients[before:], reviewers) {
-			t.Fatalf("expected four independent review emails, got %v", reviewRecipients[before:])
+			t.Fatalf("expected independent review emails, got %v", reviewRecipients[before:])
 		}
-		for _, notice := range deliveries[len(deliveries)-4:] {
+		for _, notice := range deliveries[len(deliveries)-len(reviewers):] {
 			redacted := strings.ReplaceAll(notice, verification["id"].(string), "")
 			if !strings.Contains(notice, "https://example.org/admin/verification-requests/"+verification["id"].(string)) ||
 				strings.Contains(redacted, studentNo) || strings.Contains(notice, "测试同学") || strings.Contains(notice, "@") {
@@ -672,6 +672,45 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	check(hit("PATCH", draftPath, owner, "", map[string]any{"version": 1, "payload": map[string]any{"title": "另一账号"}}), 404)
 	check(hit("PATCH", draftPath, unverified, "", map[string]any{"version": 1, "payload": map[string]any{"title": "修改草稿"}}), 200)
 	check(hit("PATCH", draftPath, unverified, "", map[string]any{"version": 1, "payload": map[string]any{"title": "已过时修改"}}), 409)
+	t.Run("verification review mail switch", func(t *testing.T) {
+		path := admin + "/policy/verification-mail"
+		check(hit("GET", path, owner, "", nil), 401)
+		setting := object(hit("GET", path, ops, "", nil), 200)
+		if setting["enabled"] != true || setting["recipient_count"] != float64(len(reviewers)) {
+			t.Fatal(setting)
+		}
+		submit := func() string {
+			v := object(hit("POST", student+"/verification-requests", owner, "", map[string]any{
+				"school_id": school, "campus_id": campus, "name": "测试同学", "student_no": "009900", "consent_version": "test",
+				"asset_ids": []string{upload(owner, "VERIFICATION")},
+			}), 201)
+			return v["id"].(string)
+		}
+		withdraw := func(id string) {
+			check(hit("POST", student+"/verification-requests/"+id+"/withdraw", owner, "", map[string]any{"version": 1}), 204)
+		}
+		id := submit()
+		if err := db.Exec("UPDATE mail_tasks SET status='RETRY' WHERE reference=? AND kind='VERIFICATION_REVIEW' AND id=(SELECT min(id) FROM mail_tasks WHERE reference=?)", id, id).Error; err != nil {
+			t.Fatal(err)
+		}
+		off := map[string]any{"enabled": false, "version": setting["version"]}
+		disabled := object(hit("PUT", path, ops, "", off), 200)
+		check(hit("PUT", path, ops, "", off), 409)
+		if disabled["enabled"] != false {
+			t.Fatal(disabled)
+		}
+		withdraw(id)
+		secondID := submit()
+		var count int64
+		if err := db.Table("mail_tasks").Where("kind='VERIFICATION_REVIEW' AND reference=?", secondID).Count(&count).Error; err != nil || count != 0 {
+			t.Fatal(count, err)
+		}
+		withdraw(secondID)
+		check(hit("PUT", path, ops, "", map[string]any{"enabled": true, "version": disabled["version"]}), 200)
+		if err := modules.Notification.Deliver(ctx, time.Now()); err != nil || len(reviewRecipients) != 0 {
+			t.Fatal("unexpected backfill", err)
+		}
+	})
 	approve(owner, "000002", school, campus, true)
 	approve(first, "000003", school, campus, true)
 	approve(second, "000004", school, campus, true)

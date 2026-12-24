@@ -16,10 +16,45 @@ import (
 
 const verificationReview = "VERIFICATION_REVIEW"
 
+func (s *Service) ReviewMail(tx *gorm.DB) (domain.ReviewMailSetting, error) {
+	var setting domain.ReviewMailSetting
+	err := tx.Take(&setting, "id=1").Error
+	unique := make(map[string]bool)
+	for _, address := range s.VerificationReviewers {
+		unique[strings.ToLower(address)] = true
+	}
+	setting.RecipientCount = len(unique)
+	return setting, err
+}
+
+func (s *Service) SetReviewMail(tx *gorm.DB, enabled bool, version int) (domain.ReviewMailSetting, error) {
+	var empty domain.ReviewMailSetting
+	res := tx.Model(&empty).Where("id=1 AND version=?", version).
+		Updates(map[string]any{"enabled": enabled, "version": version + 1})
+	if res.Error != nil {
+		return empty, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return empty, shared.ErrVersion
+	}
+	if !enabled {
+		if err := tx.Model(&domain.MailTask{}).Where("kind=? AND status IN ('QUEUED','RETRY')", verificationReview).
+			Updates(map[string]any{"status": "SKIPPED", "reason": "review_mail_disabled"}).Error; err != nil {
+			return empty, err
+		}
+	}
+	return s.ReviewMail(tx)
+}
+
 // 审核提醒不属于申请人的个人邮件。每份申请和收件邮箱只入队一次。
 func (s *Service) EnqueueVerificationReview(tx *gorm.DB, id shared.ID) error {
 	if len(s.VerificationReviewers) == 0 {
 		return nil
+	}
+	// 与关闭操作串行，防止暂停后仍有新任务写入。
+	var setting domain.ReviewMailSetting
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Take(&setting, "id=1").Error; err != nil || !setting.Enabled {
+		return err
 	}
 	now := shared.Now()
 	jobs := make([]domain.MailTask, 0, len(s.VerificationReviewers))
@@ -239,6 +274,7 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 	}
 	for range 100 {
 		var job domain.MailTask
+		var reviewSetting domain.ReviewMailSetting
 		var target, subject string
 		err := db.Transaction(func(tx *gorm.DB) error {
 			res := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Where("status IN ('QUEUED','RETRY') AND due_at<=?", now).Order("due_at,id").Limit(1).Find(&job)
@@ -253,6 +289,12 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 				return tx.Model(&job).Updates(map[string]any{"status": "SENDING", "attempts": job.Attempts + 1}).Error
 			}
 			if job.Kind == verificationReview {
+				if err := tx.Take(&reviewSetting, "id=1").Error; err != nil {
+					return err
+				}
+				if !reviewSetting.Enabled {
+					return skip("review_mail_disabled")
+				}
 				for _, to := range s.VerificationReviewers {
 					if s.Cipher.Digest(strings.ToLower(to)) == job.Recipient {
 						return claim(to, "收到新的校园认证申请")
@@ -305,6 +347,23 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 		}
 		sendErr := s.Mailer.SendNotice(ctx, target, "麓伴 · "+subject, body)
 		update := deliveryResult(sendErr, job.Attempts, now)
+		// SMTP 发送期间可能已暂停。旧任务不能在重新开启后重试。
+		if job.Kind == verificationReview && update["status"] == "RETRY" {
+			err = db.Transaction(func(tx *gorm.DB) error {
+				var current domain.ReviewMailSetting
+				if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Take(&current, "id=1").Error; err != nil {
+					return err
+				}
+				if !current.Enabled || current.Version != reviewSetting.Version {
+					update = map[string]any{"status": "SKIPPED", "reason": "review_mail_disabled"}
+				}
+				return tx.Model(&job).Where("status='SENDING'").Updates(update).Error
+			})
+			if err != nil {
+				return err
+			}
+			continue
+		}
 		if err = db.Model(&job).Where("status='SENDING'").Updates(update).Error; err != nil {
 			return err
 		}
