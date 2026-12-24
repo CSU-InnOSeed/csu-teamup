@@ -61,7 +61,7 @@ export function ChallengeFields({
           try {
             const result = await student.getJson<{ challenge_id: string; resend_after: number }>(
               email ? '/auth/email-challenges' : '/auth/sms-challenges',
-              { method: 'POST', body: { purpose, [contactKey]: proof.contact } },
+              { method: 'POST', anonymous: purpose === 'appeal', body: { purpose, [contactKey]: proof.contact } },
             )
             onChange({ ...proof, code: '', challenge_id: result.challenge_id })
             start(result.resend_after || 60)
@@ -105,8 +105,11 @@ export function ChallengeFields({
         />
       </Field>
       {!sendInline && sendButton}
-      {purpose === 'reset' && proof.contact && !validContact(channel, proof.contact) && (
+      {(purpose === 'reset' || purpose === 'appeal') && proof.contact && !validContact(channel, proof.contact) && (
         <small className="field-error">请填写有效的邮箱地址</small>
+      )}
+      {purpose === 'appeal' && proof.challenge_id && (
+        <small role="status">验证码已发送，5 分钟内有效。可用于提交申诉或查询进度，仅限使用一次。</small>
       )}
       {purpose === 'reset' && proof.challenge_id && (
         <small role="status">若该邮箱可用于找回，我们已发送验证码。请在 5 分钟内完成验证。</small>

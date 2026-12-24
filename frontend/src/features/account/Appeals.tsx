@@ -8,7 +8,7 @@ import { Field } from '../../shared/ui/Field'
 import { Header, Section } from '../../shared/ui/Layout'
 import { Pager } from '../../shared/ui/Pager'
 import { ChallengeFields } from './AuthFields'
-import { blankProof, type Channel, validProof } from './validation'
+import { blankProof, validProof } from './validation'
 
 type Appeal = { id: string; status: string; resolution?: string; message?: string }
 
@@ -17,12 +17,10 @@ function appealStatusLabel(status: string) {
 }
 
 export function AccountAppeal() {
-  const [channel, setChannel] = useState<Channel>('email')
   const [proof, setProof] = useState(blankProof)
   const [statusMode, setStatusMode] = useState(false)
   const [result, setResult] = useState<Appeal>()
   const action = useAction()
-  const contactKey = channel === 'email' ? 'email' : 'phone'
   return (
     <>
       <Header title="账号受限申诉" back="/login" />
@@ -32,7 +30,7 @@ export function AccountAppeal() {
             className="link-button accent"
             onClick={() => {
               setStatusMode((value) => !value)
-              setProof(blankProof)
+              action.clear()
               setResult(undefined)
             }}
           >
@@ -45,11 +43,12 @@ export function AccountAppeal() {
               const data = new FormData(event.currentTarget)
               void action.run(async () => {
                 const id = String(data.get('id') || '')
-                const identity = { [contactKey]: proof.contact, code: proof.code, challenge_id: proof.challenge_id }
+                const identity = { email: proof.contact, code: proof.code, challenge_id: proof.challenge_id }
                 const response = await student.getJson<Appeal>(
                   '/auth/account-appeals' + (statusMode ? '/' + id + '/status' : ''),
                   {
                     method: 'POST',
+                    anonymous: true,
                     body: statusMode ? identity : { ...identity, message: data.get('message') },
                   },
                 )
@@ -58,18 +57,7 @@ export function AccountAppeal() {
               })
             }}
           >
-            <ChallengeFields key={channel} channel={channel} purpose="appeal" proof={proof} onChange={setProof} />
-            <button
-              className="link-button"
-              type="button"
-              onClick={() => {
-                setChannel(channel === 'email' ? 'phone' : 'email')
-                setProof(blankProof)
-                action.clear()
-              }}
-            >
-              {channel === 'email' ? '使用手机号申诉' : '使用邮箱申诉'}
-            </button>
+            <ChallengeFields channel="email" purpose="appeal" proof={proof} onChange={setProof} sendInline />
             {statusMode ? (
               <Field label="申诉编号" required>
                 <input name="id" inputMode="numeric" pattern="[0-9]+" required />
@@ -80,7 +68,7 @@ export function AccountAppeal() {
               </Field>
             )}
             <Failure error={action.error} />
-            <button className="button primary" disabled={!validProof(channel, proof) || action.busy}>
+            <button className="button primary" disabled={!validProof('email', proof) || action.busy}>
               {statusMode ? '查询进度' : '提交申诉'}
             </button>
           </form>

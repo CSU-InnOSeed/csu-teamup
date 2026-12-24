@@ -137,3 +137,32 @@ test('01 失效验证码不能重置原账号', async ({ app }) => {
   await app.jobs()
   expect((await app.mail()).notices).toHaveLength(0)
 })
+
+for (const queryStatus of [false, true]) {
+  test(queryStatus ? '邮箱查询受限账号申诉进度' : '邮箱提交受限账号申诉', async ({ app }) => {
+    await app.rows("UPDATE users SET status='DISABLED' WHERE id=102")
+    if (queryStatus) {
+      await app.rows(`INSERT INTO appeals (id,user_id,type,object_id,message,status,created_at)
+        VALUES (901,102,'ACCOUNT',102,'请协助核查账号受限的原因','OPEN',now())`)
+    }
+    const page = await app.page(null, true)
+    const email = 'student2@example.test'
+    await page.goto('/account-appeal')
+    await page.locator('input[type=email]').fill(email)
+    await expect(page.getByText(/手机号|短信验证码/)).toHaveCount(0)
+    await button(page, '获取验证码').click()
+    await expect(page.getByText(/验证码已发送/)).toBeVisible()
+    const code = (await app.mail()).proofs[email]
+    await page.locator('[autocomplete=one-time-code]').fill(code)
+    if (queryStatus) {
+      await button(page, '查询申诉进度').click()
+      await expect(page.getByText(/手机号|短信验证码/)).toHaveCount(0)
+      await page.getByLabel(/申诉编号/).fill('901')
+      await button(page, '查询进度').click()
+    } else {
+      await page.getByLabel(/申诉说明/).fill('请协助核查账号受限的原因')
+      await button(page, '提交申诉').click()
+    }
+    await expect(page.getByText(/编号 \d+ · 待处理/)).toBeVisible()
+  })
+}
