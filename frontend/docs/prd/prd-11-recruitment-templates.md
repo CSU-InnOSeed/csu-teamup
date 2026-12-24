@@ -130,7 +130,7 @@
 
 已结束的招募详情只返回历史摘要，不应因此向普通浏览者开放完整历史。采用有权限的复用入口取得允许字段。复用编辑器的新建模式、预览、离开提醒和发布去重逻辑，禁止走原招募编辑操作。现有草稿最多 10 条，个人模板独立计数。注销时清除个人模板。
 
-现有实现见 [personal/MyTeams.tsx](../../src/features/personal/MyTeams.tsx) · [publish/useRecruitEditor.ts](../../src/features/publish/useRecruitEditor.ts) · [publish/Editor.tsx](../../src/features/publish/Editor.tsx) · [application/me.go](../../../csu-teamup/internal/modules/recruitment/application/me.go) · [application/recruitments.go](../../../csu-teamup/internal/modules/recruitment/application/recruitments.go) · [application/commands.go](../../../csu-teamup/internal/modules/recruitment/application/commands.go)。
+现有实现见 [personal/MyTeams.tsx](../../src/features/personal/MyTeams.tsx) · [publish/useRecruitEditor.ts](../../src/features/publish/useRecruitEditor.ts) · [publish/Editor.tsx](../../src/features/publish/Editor.tsx) · [application/me.go](../../../internal/modules/recruitment/application/me.go) · [application/recruitments.go](../../../internal/modules/recruitment/application/recruitments.go) · [application/commands.go](../../../internal/modules/recruitment/application/commands.go)。
 
 关联需求见 [03 招募分享与认证后继续加入](prd-03-share-and-resume.md) · [07 收藏与招募订阅](prd-07-favorites-and-subscriptions.md) · [10 活动日程、出席与请假](prd-10-activity-calendar.md)。
 

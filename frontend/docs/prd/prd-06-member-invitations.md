@@ -138,7 +138,7 @@
 
 个人资料目前仅允许在既定招募关系中读取。名片提供独立的自愿公开视图，不能扩大原个人资料接口的权限。入队沿用现有成员唯一性及容量约束，记录邀请来源，使现有只看申请记录的统计仍能区分新增成员来源。普通邀请不得动用已为候补保留的名额。
 
-现有实现见 [account/ProfilePage.tsx](../../src/features/account/ProfilePage.tsx) · [discover/Discover.tsx](../../src/features/discover/Discover.tsx) · [personal/Messages.tsx](../../src/features/personal/Messages.tsx) · [application/me.go](../../../csu-teamup/internal/modules/recruitment/application/me.go) · [application/members.go](../../../csu-teamup/internal/modules/recruitment/application/members.go) · [infrastructure/schema.go](../../../csu-teamup/internal/modules/recruitment/infrastructure/schema.go)。
+现有实现见 [account/ProfilePage.tsx](../../src/features/account/ProfilePage.tsx) · [discover/Discover.tsx](../../src/features/discover/Discover.tsx) · [personal/Messages.tsx](../../src/features/personal/Messages.tsx) · [application/me.go](../../../internal/modules/recruitment/application/me.go) · [application/members.go](../../../internal/modules/recruitment/application/members.go) · [infrastructure/schema.go](../../../internal/modules/recruitment/infrastructure/schema.go)。
 
 关联需求见 [02 申请进度与队长审批](prd-02-applications.md) · [04 邮件提醒与通知偏好](prd-04-email-notifications.md) · [05 私聊举报、拉黑与免打扰](prd-05-chat-controls.md) · [09 候补与空位确认](prd-09-waitlist.md) · [10 活动日程、出席与请假](prd-10-activity-calendar.md)。
 

@@ -146,7 +146,7 @@
 
 现有周期活动以文字说明和可选首次开始时间存储，结束字段有现行约束。扩展结构化排期须兼容原记录。系列级关键变化保留现有影响申请的二次确认。已确定场次单独改期要定向通知当时的成员，不把招募截止误当成活动结束。发现筛选与订阅的「今天」「未来一周」应按窗口内实际场次匹配，同一招募只展示一次。 按周重复的活动仅以尚未开始的场次参与首页时间筛选。
 
-现有实现见 [publish/Editor.tsx](../../src/features/publish/Editor.tsx) · [publish/form.ts](../../src/features/publish/form.ts) · [personal/MyTeams.tsx](../../src/features/personal/MyTeams.tsx) · [domain/rules.go](../../../csu-teamup/internal/modules/recruitment/domain/rules.go) · [bootstrap/jobs.go](../../../csu-teamup/internal/bootstrap/jobs.go)。
+现有实现见 [publish/Editor.tsx](../../src/features/publish/Editor.tsx) · [publish/form.ts](../../src/features/publish/form.ts) · [personal/MyTeams.tsx](../../src/features/personal/MyTeams.tsx) · [domain/rules.go](../../../internal/modules/recruitment/domain/rules.go) · [bootstrap/jobs.go](../../../internal/bootstrap/jobs.go)。
 
 关联需求见 [02 申请进度与队长审批](prd-02-applications.md) · [04 邮件提醒与通知偏好](prd-04-email-notifications.md) · [06 组队名片与定向邀请](prd-06-member-invitations.md) · [07 收藏与招募订阅](prd-07-favorites-and-subscriptions.md) · [09 候补与空位确认](prd-09-waitlist.md) · [11 招募模板与再次发布](prd-11-recruitment-templates.md)。
 

@@ -138,7 +138,7 @@
 
 现行队伍状态、发现筛选和成员写入主要计算平台内外人数。补位后发现、审批、直接加入、定向邀请、收藏提醒、后台可加入数量都要扣除有效保留。第 06 项普通邀请不保留席位。审批保留为该受邀人独有，确认时只能消费自己的一席。后台任务晚到不能延长确认时间。
 
-现有实现见 [recruitment/RecruitmentPage.tsx](../../src/features/recruitment/RecruitmentPage.tsx) · [recruitment/ReviewApplications.tsx](../../src/features/recruitment/ReviewApplications.tsx) · [domain/rules.go](../../../csu-teamup/internal/modules/recruitment/domain/rules.go) · [application/members.go](../../../csu-teamup/internal/modules/recruitment/application/members.go) · [application/maintenance.go](../../../csu-teamup/internal/modules/recruitment/application/maintenance.go) · [infrastructure/schema.go](../../../csu-teamup/internal/modules/recruitment/infrastructure/schema.go)。
+现有实现见 [recruitment/RecruitmentPage.tsx](../../src/features/recruitment/RecruitmentPage.tsx) · [recruitment/ReviewApplications.tsx](../../src/features/recruitment/ReviewApplications.tsx) · [domain/rules.go](../../../internal/modules/recruitment/domain/rules.go) · [application/members.go](../../../internal/modules/recruitment/application/members.go) · [application/maintenance.go](../../../internal/modules/recruitment/application/maintenance.go) · [infrastructure/schema.go](../../../internal/modules/recruitment/infrastructure/schema.go)。
 
 关联需求见 [02 申请进度与队长审批](prd-02-applications.md) · [04 邮件提醒与通知偏好](prd-04-email-notifications.md) · [05 私聊举报、拉黑与免打扰](prd-05-chat-controls.md) · [06 组队名片与定向邀请](prd-06-member-invitations.md) · [07 收藏与招募订阅](prd-07-favorites-and-subscriptions.md) · [10 活动日程、出席与请假](prd-10-activity-calendar.md)。
 

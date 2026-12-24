@@ -117,7 +117,7 @@
 
 复用学生端邮箱、密码输入组件和站内返回路径。现有学生注册接口按字节判断长度，前端按字符串长度判断，需统一。账号变更回执由必要邮件渠道发送，不能依赖业务订阅是否开启。验证码仍由账号模块即时发送。
 
-现有实现见 [account/Login.tsx](../../src/features/account/Login.tsx) · [account/Settings.tsx](../../src/features/account/Settings.tsx) · [account/validation.ts](../../src/features/account/validation.ts) · [application/auth.go](../../../csu-teamup/internal/modules/account/application/auth.go) · [http/routes.go](../../../csu-teamup/internal/modules/account/interfaces/http/routes.go)。
+现有实现见 [account/Login.tsx](../../src/features/account/Login.tsx) · [account/Settings.tsx](../../src/features/account/Settings.tsx) · [account/validation.ts](../../src/features/account/validation.ts) · [application/auth.go](../../../internal/modules/account/application/auth.go) · [http/routes.go](../../../internal/modules/account/interfaces/http/routes.go)。
 
 关联需求见 [03 招募分享与认证后继续加入](prd-03-share-and-resume.md) · [04 邮件提醒与通知偏好](prd-04-email-notifications.md)。
 

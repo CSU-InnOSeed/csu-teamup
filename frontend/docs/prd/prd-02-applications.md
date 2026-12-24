@@ -139,7 +139,7 @@
 
 当前详情弹窗把留言标为选填，服务端申请审核模式已要求非空。个人申请接口仅有招募状态和当前成员标记，需按可见性补充摘要。聊天服务现有入口只面向发起人。暂时保留仍计入待审，转候补建议沿用撤回状态并注明「已转候补」，不计入拒绝。审批结果以服务端实际状态为准。
 
-现有实现见 [personal/MyApplications.tsx](../../src/features/personal/MyApplications.tsx) · [recruitment/ReviewApplications.tsx](../../src/features/recruitment/ReviewApplications.tsx) · [recruitment/RecruitmentPage.tsx](../../src/features/recruitment/RecruitmentPage.tsx) · [application/members.go](../../../csu-teamup/internal/modules/recruitment/application/members.go) · [application/conversations.go](../../../csu-teamup/internal/modules/chat/application/conversations.go)。
+现有实现见 [personal/MyApplications.tsx](../../src/features/personal/MyApplications.tsx) · [recruitment/ReviewApplications.tsx](../../src/features/recruitment/ReviewApplications.tsx) · [recruitment/RecruitmentPage.tsx](../../src/features/recruitment/RecruitmentPage.tsx) · [application/members.go](../../../internal/modules/recruitment/application/members.go) · [application/conversations.go](../../../internal/modules/chat/application/conversations.go)。
 
 关联需求见 [04 邮件提醒与通知偏好](prd-04-email-notifications.md) · [05 私聊举报、拉黑与免打扰](prd-05-chat-controls.md) · [09 候补与空位确认](prd-09-waitlist.md) · [10 活动日程、出席与请假](prd-10-activity-calendar.md)。
 

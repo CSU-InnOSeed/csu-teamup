@@ -23,7 +23,7 @@
 
 学生打开分享链接，即使隔天通过校园认证，也能接着申请原来的队伍。队长可以先沟通再审批。多人争取最后一个名额时，只有一人能加入。入队后，每个人都能弄清楚哪天参加、时间是否变化、自己是否已经确认。
 
-本目录将开发时使用的 10 份需求与前端一起版本管理。需求文档中的背景描述以 v0.2.0 为准，原验收框保留为核对清单。各模块的自动化场景和复跑方法见[浏览器验收](../../tests/e2e/README.md)。前后端按 `csu-teamup-frontend` 和 `csu-teamup` 放在同一父目录后，跨仓库源码链接可以直接打开。
+本目录将开发时使用的 10 份需求与前端一起版本管理。需求文档中的背景描述以 v0.2.0 为准，原验收框保留为核对清单。各模块的自动化场景和复跑方法见[浏览器验收](../../tests/e2e/README.md)。学生端与 Go 源码使用本仓库相对路径，后台页面链接指向独立管理仓。
 
 ## 模块范围
 
@@ -75,17 +75,17 @@
 
 | 测试 | 入口 | 学生端或后台 | Go 服务 |
 | --- | --- | --- | --- |
-| [01](../../tests/e2e/01-accounts.spec.mjs) | 登录页与 `/me/settings` | [账号找回](../../src/features/account/PasswordDialog.tsx) | [账号安全](../../../csu-teamup/internal/modules/account/application/password.go) |
-| [04](../../tests/e2e/04-mail.spec.mjs) | `/me/settings` 的通知偏好 | [邮件设置](../../src/features/account/NotificationSettings.tsx) | [合并与投递](../../../csu-teamup/internal/modules/notification/application/mail.go) |
-| [05](../../tests/e2e/05-chat.spec.mjs) | `/messages/:id` 和 `/admin/reports/:id` | [会话操作](../../src/features/chat/ChatActions.tsx) | [可联系范围](../../../csu-teamup/internal/modules/chat/application/controls.go) · [证据](../../../csu-teamup/internal/modules/governance/application/evidence.go) |
-| [02](../../tests/e2e/02-applications.spec.mjs) | `/me/applications` 和 `/recruitments/:id/applications` | [队长审批](../../src/features/recruitment/ReviewApplications.tsx) | [申请进度](../../../csu-teamup/internal/modules/recruitment/application/application_progress.go) · [成员](../../../csu-teamup/internal/modules/recruitment/application/members.go) |
-| [03](../../tests/e2e/03-share.spec.mjs) | 招募详情的分享入口与 `/me/verification` | [分享面板](../../src/features/recruitment/SharePanel.tsx) | [分享权限与意向](../../../csu-teamup/internal/modules/recruitment/application/share.go) |
-| [11](../../tests/e2e/11-templates.spec.mjs) | `/me/owned` 再次发布及 `/me/templates` | [个人模板](../../src/features/publish/Templates.tsx) | [字段复用](../../../csu-teamup/internal/modules/recruitment/application/templates.go) |
-| [06](../../tests/e2e/06-invitations.spec.mjs) | `/me/card`、发现页的找队友和 `/me/invitations` | [名片和邀请](../../src/features/cards) | [名片](../../../csu-teamup/internal/modules/recruitment/application/cards.go) · [邀请](../../../csu-teamup/internal/modules/recruitment/application/invitations.go) |
-| [09](../../tests/e2e/09-waitlist.spec.mjs) | `/me/applications?tab=waitlist` 和 `/recruitments/:id/waitlist` | [候补操作](../../src/features/waitlist/Waitlist.tsx) | [候补登记](../../../csu-teamup/internal/modules/recruitment/application/waitlist.go) · [补位](../../../csu-teamup/internal/modules/recruitment/application/waitlist_queue.go) |
-| [07](../../tests/e2e/07-following.spec.mjs) | 发现页、`/me/favorites` 与 `/me/subscriptions` | [收藏与订阅](../../src/features/following) | [空位提醒](../../../csu-teamup/internal/modules/recruitment/application/favorites.go) · [匹配](../../../csu-teamup/internal/modules/recruitment/application/subscriptions.go) |
-| [10](../../tests/e2e/10-calendar.spec.mjs) | `/me/calendar`、活动详情及发布页 | [日程和冲突](../../src/features/calendar) | [场次](../../../csu-teamup/internal/modules/recruitment/application/calendar.go) · [提醒](../../../csu-teamup/internal/modules/recruitment/application/calendar_reminders.go) |
-| [周报](../../tests/e2e/weekly.spec.mjs) | `/admin` 的工作概览 | [周报](../../src/features/admin/Weekly.tsx) | [统计周期](../../../csu-teamup/internal/modules/governance/application/weekly.go) · [口径](../../../csu-teamup/internal/modules/governance/application/weekly_queries.go) |
+| [01](../../tests/e2e/01-accounts.spec.mjs) | 登录页与 `/me/settings` | [账号找回](../../src/features/account/PasswordDialog.tsx) | [账号安全](../../../internal/modules/account/application/password.go) |
+| [04](../../tests/e2e/04-mail.spec.mjs) | `/me/settings` 的通知偏好 | [邮件设置](../../src/features/account/NotificationSettings.tsx) | [合并与投递](../../../internal/modules/notification/application/mail.go) |
+| [05](../../tests/e2e/05-chat.spec.mjs) | `/messages/:id` 和 `/admin/reports/:id` | [会话操作](../../src/features/chat/ChatActions.tsx) | [可联系范围](../../../internal/modules/chat/application/controls.go) · [证据](../../../internal/modules/governance/application/evidence.go) |
+| [02](../../tests/e2e/02-applications.spec.mjs) | `/me/applications` 和 `/recruitments/:id/applications` | [队长审批](../../src/features/recruitment/ReviewApplications.tsx) | [申请进度](../../../internal/modules/recruitment/application/application_progress.go) · [成员](../../../internal/modules/recruitment/application/members.go) |
+| [03](../../tests/e2e/03-share.spec.mjs) | 招募详情的分享入口与 `/me/verification` | [分享面板](../../src/features/recruitment/SharePanel.tsx) | [分享权限与意向](../../../internal/modules/recruitment/application/share.go) |
+| [11](../../tests/e2e/11-templates.spec.mjs) | `/me/owned` 再次发布及 `/me/templates` | [个人模板](../../src/features/publish/Templates.tsx) | [字段复用](../../../internal/modules/recruitment/application/templates.go) |
+| [06](../../tests/e2e/06-invitations.spec.mjs) | `/me/card`、发现页的找队友和 `/me/invitations` | [名片和邀请](../../src/features/cards) | [名片](../../../internal/modules/recruitment/application/cards.go) · [邀请](../../../internal/modules/recruitment/application/invitations.go) |
+| [09](../../tests/e2e/09-waitlist.spec.mjs) | `/me/applications?tab=waitlist` 和 `/recruitments/:id/waitlist` | [候补操作](../../src/features/waitlist/Waitlist.tsx) | [候补登记](../../../internal/modules/recruitment/application/waitlist.go) · [补位](../../../internal/modules/recruitment/application/waitlist_queue.go) |
+| [07](../../tests/e2e/07-following.spec.mjs) | 发现页、`/me/favorites` 与 `/me/subscriptions` | [收藏与订阅](../../src/features/following) | [空位提醒](../../../internal/modules/recruitment/application/favorites.go) · [匹配](../../../internal/modules/recruitment/application/subscriptions.go) |
+| [10](../../tests/e2e/10-calendar.spec.mjs) | `/me/calendar`、活动详情及发布页 | [日程和冲突](../../src/features/calendar) | [场次](../../../internal/modules/recruitment/application/calendar.go) · [提醒](../../../internal/modules/recruitment/application/calendar_reminders.go) |
+| [周报](../../tests/e2e/weekly.spec.mjs) | `/admin` 的工作概览 | [周报](https://github.com/CSU-InnOSeed/csu-teamup-frontend/blob/v1.0.0/src/features/admin/Weekly.tsx) | [统计周期](../../../internal/modules/governance/application/weekly.go) · [口径](../../../internal/modules/governance/application/weekly_queries.go) |
 
 ## 跨模块验收
 
@@ -135,7 +135,7 @@
 
 - 前端功能提交为 `8c095071d10a4cf95b06a9eff85a5dd8a52b0b90`。配套后端提交为 `cd0958520e258dd99f49b7efad8a36feafda2374`。前端 `3fe6c53d19a2e2fb974b8710a79b71b273dff2ea` 只加强了审批测试，后续纯文档提交沿用这组配对。
 - 需要跨端回归时，按[测试说明](../../tests/e2e/README.md)指定独立管理端仓库。
-- [前端功能目录](../../src/features) · [后端模块目录](../../../csu-teamup/internal/modules) · [迁移与恢复](../../../csu-teamup/docs/operations.md) · [接口与统计](../../../csu-teamup/docs/api.md)
+- [前端功能目录](../../src/features) · [后端模块目录](../../../internal/modules) · [迁移与恢复](../../../docs/operations.md) · [接口与统计](../../../docs/api.md)
 - 真实服务联调、Git 远端发布、生产数据迁移和手机真机验收均单独记录。浏览器测试仅使用独立的测试服务。
 
 ## 配对验收结果

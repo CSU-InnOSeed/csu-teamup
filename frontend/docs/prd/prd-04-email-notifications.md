@@ -123,7 +123,7 @@
 
 当前站内通知支持已读和待处理两个维度。已有邮件服务面向验证码，业务邮件需独立处理模板、偏好和投递记录。沿用现有后台维护调度，自动化环境只连本地模拟邮箱。向邮件服务提交成功与最终到达收件箱分开统计。
 
-现有实现见 [account/Settings.tsx](../../src/features/account/Settings.tsx) · [personal/Messages.tsx](../../src/features/personal/Messages.tsx) · [application/notifications.go](../../../csu-teamup/internal/modules/notification/application/notifications.go) · [infrastructure/mail.go](../../../csu-teamup/internal/modules/account/infrastructure/mail.go) · [bootstrap/jobs.go](../../../csu-teamup/internal/bootstrap/jobs.go)。
+现有实现见 [account/Settings.tsx](../../src/features/account/Settings.tsx) · [personal/Messages.tsx](../../src/features/personal/Messages.tsx) · [application/notifications.go](../../../internal/modules/notification/application/notifications.go) · [infrastructure/mail.go](../../../internal/modules/account/infrastructure/mail.go) · [bootstrap/jobs.go](../../../internal/bootstrap/jobs.go)。
 
 关联需求见 [01 学生找回密码与账号管理](prd-01-account-recovery.md) · [02 申请进度与队长审批](prd-02-applications.md) · [03 招募分享与认证后继续加入](prd-03-share-and-resume.md) · [05 私聊举报、拉黑与免打扰](prd-05-chat-controls.md) · [06 组队名片与定向邀请](prd-06-member-invitations.md) · [07 收藏与招募订阅](prd-07-favorites-and-subscriptions.md) · [09 候补与空位确认](prd-09-waitlist.md) · [10 活动日程、出席与请假](prd-10-activity-calendar.md)。
 
