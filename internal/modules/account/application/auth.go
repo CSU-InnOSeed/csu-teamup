@@ -286,21 +286,17 @@ func (s *Service) SendSMS(ctx context.Context, user shared.ID, input SMSInput) (
 		return Challenge{}, err
 	}
 	purpose := input.Purpose
-	switch purpose {
-	case "appeal":
-		user = 0
-	case "deletion":
-		var u domain.User
-		if user == 0 {
-			return Challenge{}, shared.ErrAuth
-		}
-		if err := s.DB.WithContext(ctx).Take(&u, "id = ? AND status = 'ACTIVE'", user).Error; err != nil {
-			return Challenge{}, storage.Missing(err)
-		}
-		if u.Phone == nil || *u.Phone != phone {
-			return Challenge{}, shared.ErrInvalid
-		}
-	default:
+	if purpose != "deletion" {
+		return Challenge{}, shared.ErrInvalid
+	}
+	var u domain.User
+	if user == 0 {
+		return Challenge{}, shared.ErrAuth
+	}
+	if err := s.DB.WithContext(ctx).Take(&u, "id = ? AND status = 'ACTIVE'", user).Error; err != nil {
+		return Challenge{}, storage.Missing(err)
+	}
+	if u.Phone == nil || *u.Phone != phone {
 		return Challenge{}, shared.ErrInvalid
 	}
 	id, dailyTTL, err := s.reserveChallenge(ctx, s.challengePrefix("sms", phone), "sms_rate_limited")

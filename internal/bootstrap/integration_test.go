@@ -243,16 +243,11 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	otherSchool := object(hit("POST", admin+"/schools", ops, "", map[string]any{"name": "外地学校", "enabled": true}), 201)["id"].(string)
 	otherCampus := object(hit("POST", admin+"/campuses", ops, "", map[string]any{"name": "外地校区", "school_id": otherSchool, "city_id": otherCity, "enabled": true}), 201)["id"].(string)
 
-	check(hit("POST", student+"/auth/sms-challenges", "", "", map[string]any{"phone": "13800000099", "purpose": "appeal"}), 503)
-	mu.Lock()
-	var failedID, failedCode string
-	for id, code := range proofs {
-		failedID, failedCode = id, code
-	}
-	mu.Unlock()
-	check(hit("POST", student+"/auth/account-appeals", "", "", map[string]any{
-		"phone": "13800000099", "challenge_id": failedID, "code": failedCode, "message": "账号被误禁用，请协助恢复使用",
-	}), 422)
+	check(hit("POST", student+"/auth/sms-challenges", "", "", map[string]any{"phone": "13800000099", "purpose": "appeal"}), 422)
+	phoneProof := map[string]any{"phone": "13800000099", "challenge_id": "test", "code": "123456"}
+	check(hit("POST", student+"/auth/account-appeals/1/status", "", "", phoneProof), 422)
+	phoneProof["message"] = "账号被误禁用，请协助恢复使用"
+	check(hit("POST", student+"/auth/account-appeals", "", "", phoneProof), 422)
 	// Code-only login was replaced by username/email plus password.
 	check(hit("POST", student+"/auth/sms-login", "", "", map[string]any{}), 404)
 	check(hit("POST", student+"/auth/email-login", "", "", map[string]any{}), 404)
