@@ -34,7 +34,7 @@ const messages: Record<string, string> = {
   email_already_registered: '该邮箱已注册，请直接使用邮箱登录。',
   username_unavailable: '该用户名已被使用，请换一个用户名。',
   username_request_conflict: '申请状态已变化或与当前用户名相同，请刷新后检查。',
-  nickname_week_limit: '本周已修改过昵称，北京时间下周一零点后可再次修改。登录时可留空。',
+  nickname_week_limit: '本周已修改过昵称，北京时间下周一零点后可再次修改。',
   invalid_nickname: '昵称须为 2–20 个字符，不能使用手机号。',
   already_exists: '已有相同记录，请核对填写的内容，避免重复提交。',
   sms_send_failed: '短信发送失败，请核对手机号，稍后重新获取验证码。',

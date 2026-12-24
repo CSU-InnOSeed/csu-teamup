@@ -13,6 +13,8 @@ import { ChallengeFields, PasswordField } from './AuthFields'
 import { PasswordDialog } from './PasswordDialog'
 import { blankProof, type UsernameStatus, validPassword, validProof, validUsername } from './validation'
 
+const usernameHelp = '用户名是登录凭证，不能与他人相同。设置后不可自行修改，如需更改须申请审核。'
+
 export function Login() {
   const [params] = useSearchParams()
   const returnTo = safePath(params.get('return_to'))
@@ -98,7 +100,7 @@ export function Login() {
                 agreement_version: 'v1',
                 return_to: returnTo,
               }
-            : { account: account.trim(), nickname: nickname.trim(), password, return_to: returnTo },
+            : { account: account.trim(), password, return_to: returnTo },
         )
         navigate(safePath(result.return_to || returnTo), { replace: true })
       } catch (error) {
@@ -153,17 +155,14 @@ export function Login() {
                 <Field label="用户名或邮箱" required>
                   <input
                     autoComplete="username"
+                    aria-describedby="username-help"
                     maxLength={254}
                     value={account}
                     onChange={(event) => setAccount(event.target.value)}
                     placeholder="用户名或邮箱"
                   />
                 </Field>
-                <Field label="昵称（选填）">
-                  <input value={nickname} maxLength={20} autoComplete="off"
-                    placeholder="留空保留当前昵称" onChange={(event) => setNickname(event.target.value)} />
-                </Field>
-                <small>填写新昵称将直接修改，每周限一次。</small>
+                <small id="username-help">{usernameHelp}</small>
                 <PasswordField
                   label="密码"
                   value={password}
@@ -186,6 +185,7 @@ export function Login() {
                 <Field label="用户名" required>
                   <input
                     autoComplete="username"
+                    aria-describedby="username-help username-status"
                     minLength={3}
                     maxLength={20}
                     value={username}
@@ -197,7 +197,9 @@ export function Login() {
                     placeholder="3–20 位，以字母开头"
                   />
                 </Field>
+                <small id="username-help">{usernameHelp}</small>
                 <small
+                  id="username-status"
                   aria-live="polite"
                   className={
                     usernameStatus === 'taken' || usernameStatus === 'invalid'
@@ -220,9 +222,18 @@ export function Login() {
                             : '可使用字母、数字和下划线，登录时不区分大小写。'}
                 </small>
                 <Field label="昵称（选填）">
-                  <input value={nickname} maxLength={20} autoComplete="off"
-                    placeholder="2–20 个字符，默认使用用户名" onChange={(event) => setNickname(event.target.value)} />
+                  <input
+                    value={nickname}
+                    maxLength={20}
+                    autoComplete="off"
+                    aria-describedby="nickname-help"
+                    placeholder="留空即默认与用户名相同"
+                    onChange={(event) => setNickname(event.target.value)}
+                  />
                 </Field>
+                <small id="nickname-help">
+                  昵称是展示给他人的名字，可以与他人相同，每周仅可修改一次。请填写 2–20 个字符，留空则使用用户名。
+                </small>
                 <PasswordField
                   label="密码（8–72 字节）"
                   value={password}

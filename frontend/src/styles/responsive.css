@@ -67,6 +67,19 @@
     min-height: 30px;
     font-size: 13px;
   }
+  .browse-filters:has(.competition-switch) {
+    padding-block: 2px 4px;
+    gap: 8px;
+  }
+  .browse-filters:has(.competition-switch) .quick-filters {
+    gap: 12px;
+  }
+  .browse-filters:has(.competition-switch) button {
+    min-height: 44px;
+  }
+  .discover-bar .browse-filters .competition-switch button {
+    min-height: 40px;
+  }
   .discover-feed-results {
     gap: 8px;
   }
@@ -148,6 +161,12 @@
   }
 }
 @media (max-width: 359px) {
+  .browse-filters:has(.competition-switch) .discover-filter-toggle[data-chosen=true] {
+    padding-left: 0;
+  }
+  .browse-filters:has(.competition-switch) .discover-filter-toggle[data-chosen=true] svg {
+    display: none;
+  }
   .page,
   .discover-top {
     padding-inline: 12px;

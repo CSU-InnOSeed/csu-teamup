@@ -97,6 +97,7 @@ export function Editor(props: EditorProps) {
               ? '例如：周末'
               : undefined,
       maxLength,
+      'aria-required': required,
       'aria-invalid': Boolean(errors[key]),
       onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
         update(key, event.target.value),
@@ -277,7 +278,7 @@ export function Editor(props: EditorProps) {
           <div className="composer">
             <div className="composer-copy">
               <fieldset id="field-category">
-                <legend>招募分类 *</legend>
+                <legend>招募分类 <b className="composer-required" aria-hidden="true">*</b></legend>
                 <div className="composer-categories">
                   {categoryOrder
                     .filter(
@@ -746,11 +747,12 @@ function PickerRow({
         className="composer-row"
         aria-label={label}
         aria-haspopup="dialog"
-        aria-description={value || '请选择'}
+        aria-description={'必填，' + (value || '请选择')}
+        aria-invalid={!!error}
         onClick={onClick}
       >
         <Icon name={icon} size={19} />
-        {label}
+        {label}<b className="composer-required" aria-hidden="true">*</b>
         <span data-empty={!value}>{value || '请选择'}</span>
         <Icon name="chevron" size={16} />
       </button>

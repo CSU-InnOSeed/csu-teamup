@@ -5,7 +5,7 @@ import { Failure, Skeleton } from '../../shared/ui/Feedback'
 import { Icon } from '../../shared/ui/Icon'
 import { TeamCard } from '../recruitment/TeamCard'
 import { CampusScene } from './CampusScene'
-import { VerificationGuide } from './SearchResume'
+import { VerificationAction } from './SearchResume'
 import type { Me } from '../../shared/model'
 import { query } from '../../shared/api'
 import { readFilters } from '../following/filters'
@@ -18,12 +18,10 @@ type FeedProps = {
   path: string
   active: boolean
   scope: string
-  keyword: string
   filtered: boolean
+  emptyActions: { label: string; run: () => void }[]
   tag: string
   onTags: (tags: string[]) => void
-  clearClock: () => void
-  clear: () => void
 }
 
 export function DiscoverFeed({
@@ -32,12 +30,10 @@ export function DiscoverFeed({
   path,
   active,
   scope,
-  keyword,
   filtered,
+  emptyActions,
   tag,
   onTags,
-  clear,
-  clearClock,
   onSubscribe,
 }: FeedProps) {
   const [data, setData] = useState<Results>()
@@ -164,6 +160,24 @@ export function DiscoverFeed({
   }, [active, busy, load])
   const scoped = scope !== 'all'
   const f = readFilters(path)
+  const [primaryAction, ...otherActions] = emptyActions
+  const verified = me?.verification.verified
+  const actionClass = primaryAction ? 'link-button' : 'button primary'
+  const fallbackAction = verified ? (
+    <Link
+      className={actionClass}
+      to={query('/publish', {
+        category: f.category,
+        keyword: f.q,
+        seeking: f.seeking ? 'true' : undefined,
+      })}
+    >
+      <Icon name="plus" size={17} />
+      {f.seeking ? '发布求组队' : '发起招募'}
+    </Link>
+  ) : (
+    <VerificationAction me={me} path={path} explain={explain} className={actionClass} />
+  )
   const undated = (team: Results['items'][number]) =>
     f.hide_conflicts && ['FLEXIBLE', 'RECURRING'].includes(team.time_type)
   const empty = !!data && !visible.length && !error && !busy && !data.next_cursor
@@ -180,8 +194,8 @@ export function DiscoverFeed({
   )
   const emptyTitle = tag
     ? '没有找到「' + tag + '」相关的招募'
-    : keyword
-      ? '没有找到“' + keyword + '”相关的招募'
+    : f.q
+      ? '没有找到“' + f.q + '”相关的招募'
       : f.seeking
         ? '暂时没有符合条件的求组队帖'
         : filtered
@@ -210,43 +224,20 @@ export function DiscoverFeed({
         <div className="feed-empty" role="status">
           <CampusScene />
           <h2>{emptyTitle}</h2>
-          {f.start_after && <button className="link-button accent" onClick={clearClock}>清除时刻，查看当天活动</button>}
-          {!me?.verification.verified ? (
-            active && (
-              <VerificationGuide
-                me={me}
-                path={path}
-                browse={() => void load()}
-                explain={explain}
-                secondary={subscribe}
-                canBrowse={filtered || scoped}
-                onClear={filtered ? clear : undefined}
-              />
-            )
-          ) : (
-            <>
-              <div className="feed-empty-actions">
-                <Link
-                  className="button primary"
-                  to={query('/publish', {
-                    category: f.category,
-                    keyword: f.q,
-                    seeking: f.seeking ? 'true' : undefined,
-                  })}
-                >
-                  <Icon name="plus" size={17} />
-                  {f.seeking ? '发布求组队' : '发起招募'}
-                </Link>
-                {subscribe}
-              </div>
-              {filtered && (
-                <div className="feed-empty-links">
-                  <button type="button" className="link-button" onClick={clear}>
-                    清除筛选
-                  </button>
-                </div>
-              )}
-            </>
+          {!verified && <p>你现在浏览的是公开招募。校园认证后，可以查看向你开放的本校和同城队伍。</p>}
+          <div className="feed-empty-actions">
+            {primaryAction ? (
+              <button type="button" className="button primary" onClick={primaryAction.run}>{primaryAction.label}</button>
+            ) : fallbackAction}
+            {subscribe}
+          </div>
+          {primaryAction && (
+            <div className="feed-empty-links">
+              {otherActions.map(({ label, run }) => (
+                <button type="button" key={label} className="link-button" onClick={run}>{label}</button>
+              ))}
+              {fallbackAction}
+            </div>
           )}
         </div>
       )}

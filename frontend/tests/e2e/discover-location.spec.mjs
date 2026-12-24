@@ -1,4 +1,4 @@
-import { test, expect, button, link } from './fixture.mjs'
+import { test, expect, button, link, checkView } from './fixture.mjs'
 
 async function discovery(app, user, allowed = true) {
   await app.rows("update cities set name='长沙' where id=2001")
@@ -13,7 +13,7 @@ async function discovery(app, user, allowed = true) {
   return { page, feeds }
 }
 
-test('未认证时按设备所在城市筛选，旧链接、搜索和分类不会覆盖定位', async ({ app }) => {
+test('未认证时明确选择本市才按设备位置筛选，忽略旧链接里的城市 ID', async ({ app }) => {
   const { page, feeds } = await discovery(app, 7)
   const nearby = await app.publish({ title: '球场约球', visibility: 'PUBLIC' })
   const distant = await app.publish({ title: '异地约球', visibility: 'PUBLIC' }, 6)
@@ -22,10 +22,11 @@ test('未认证时按设备所在城市筛选，旧链接、搜索和分类不�
   await expect(link(page, nearby.title)).toBeVisible()
   await expect(link(page, distant.title)).toHaveCount(0)
   await button(page, '运动').click()
-  await expect.poll(() => feeds).toEqual([
+  await expect.poll(() => feeds.filter((feed) => feed.scope === 'city')).toEqual([
     { scope: 'city', city_id: '2001', q: '球' },
     { scope: 'city', city_id: '2001', q: '球', category: 'SPORT' },
   ])
+  expect(feeds.every((feed) => feed.scope === 'city' || (feed.scope === 'all' && !feed.city_id))).toBe(true)
   await page.locator('.school-picker').click()
   await expect(page.locator('dialog .discover-option-list button')).toHaveText(['全国', '本城市（长沙）'])
   await button(page, '全国').click()
@@ -99,7 +100,8 @@ test('已认证用户可切换四个范围，本校涵盖异地校区，本校�
 test('游客手动选择全国后，切换分类、搜索和刷新均保留全国且不再定位', async ({ app }) => {
   const { page, feeds } = await discovery(app, null)
   await page.goto('/')
-  await expect(page.locator('.school-picker')).toHaveText('长沙')
+  await expect(button(page, '切换到本市')).toBeVisible()
+  await expect(page.locator('.school-picker')).toHaveText('全国')
   await page.locator('.school-picker').click()
   await button(page, '全国').click()
   await button(page, '运动').click()
@@ -115,6 +117,37 @@ test('游客手动选择全国后，切换分类、搜索和刷新均保留全�
   await expect(page.locator('.school-picker')).toHaveText('全国')
   expect(feeds.at(-1)).toEqual(expected)
   expect(await page.evaluate(() => window.locationRequested)).toBeUndefined()
+})
+
+test('定位待定时先加载全国，搜索和分类不等待授权，确认切换后保留条件', async ({ app }) => {
+  const { page, feeds } = await discovery(app, null)
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = (resolve) => {
+      window.confirmCity = () => resolve({ coords: { longitude: 112.9388, latitude: 28.2282 } })
+    }
+  })
+  const far = await app.publish({ title: '异地球场约球', visibility: 'PUBLIC' }, 6)
+  await page.goto('/')
+  await expect(link(page, far.title)).toBeVisible({ timeout: 5000 })
+  expect(feeds[0]).toEqual({ scope: 'all' })
+  await button(page, '运动').click()
+  await page.getByRole('searchbox').fill('球场')
+  await page.getByRole('searchbox').press('Enter')
+  const filters = { scope: 'all', q: '球场', category: 'SPORT' }
+  await expect.poll(() => feeds.at(-1), { timeout: 2500 }).toEqual(filters)
+  await page.evaluate(() => window.confirmCity())
+  await expect(button(page, '切换到本市')).toBeVisible()
+  await expect(link(page, far.title)).toBeVisible()
+  expect(feeds.at(-1)).toEqual(filters)
+  await checkView(page, 'city-offer')
+  await button(page, '切换到本市').click()
+  await expect(page.locator('.school-picker')).toHaveText('长沙')
+  await expect(button(page, '查看全国公开招募')).toBeVisible()
+  expect(feeds.at(-1)).toEqual({ ...filters, scope: 'city', city_id: '2001' })
+  await button(page, '查看全国公开招募').click()
+  await expect(link(page, far.title)).toBeVisible()
+  expect(feeds.at(-1)).toEqual(filters)
+  await expect(button(page, '切换到本市')).toHaveCount(0)
 })
 
 test('游客拒绝定位时浏览全国公开招募，重新授权后切换为所在城市', async ({ app }) => {

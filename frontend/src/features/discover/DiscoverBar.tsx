@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Category } from '../../shared/model'
 import { Icon } from '../../shared/ui/Icon'
 import { StartFields } from '../following/StartFields'
@@ -18,6 +18,62 @@ type Menu = 'sort' | 'time' | 'filter'
 type Changes = Record<string, string>
 const names = { sort: '排序', time: '时间', filter: '筛选招募' }
 
+function QuickFilterStrip({ children, selectedTime }: { children: ReactNode; selectedTime: string }) {
+  const viewport = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const row = viewport.current
+    if (!row) return
+    const measure = () => {
+      row.toggleAttribute('data-left', row.scrollLeft > 1)
+      row.toggleAttribute('data-right', row.scrollLeft + row.clientWidth < row.scrollWidth - 1)
+    }
+    const layout = () => {
+      // 竞赛栏放不下三项时，让排序在横滑两端都完整可见，给箭头留出空间。
+      const [modes, sort, time] = Array.from(row.children) as HTMLElement[]
+      if (time) {
+        const gap = parseFloat(getComputedStyle(row).columnGap)
+        const width = row.clientWidth - sort.offsetWidth
+        const spare = width - gap - 36
+        sort.style.marginInline = modes.offsetWidth + time.offsetWidth + 2 * gap > width
+          ? `${Math.max(0, spare - modes.offsetWidth)}px ${Math.max(0, spare - time.offsetWidth)}px`
+          : ''
+      }
+      measure()
+    }
+    layout()
+    // 选择时间后先露出完整时刻。后续滑动或缩放时不抢回滚动位置。
+    row.scrollLeft = selectedTime ? row.scrollWidth : 0
+    measure()
+    const observer = new ResizeObserver(layout)
+    observer.observe(row)
+    for (const child of Array.from(row.children)) observer.observe(child)
+    row.addEventListener('scroll', measure, { passive: true })
+    return () => {
+      observer.disconnect()
+      row.removeEventListener('scroll', measure)
+    }
+  }, [selectedTime])
+
+  function scroll(direction: number) {
+    const row = viewport.current
+    if (row) row.scrollLeft = direction > 0 ? row.scrollWidth : 0
+  }
+
+  return (
+    <div className="quick-filter-strip">
+      <div className="quick-filters" ref={viewport} role="group" aria-label="快捷筛选">
+        {children}
+      </div>
+      <button type="button" className="filter-scroll left" aria-label="向左查看快捷筛选" onClick={() => scroll(-1)}>
+        <Icon name="back" size={16} />
+      </button>
+      <button type="button" className="filter-scroll right" aria-label="向右查看快捷筛选" onClick={() => scroll(1)}>
+        <Icon name="chevron" size={16} />
+      </button>
+    </div>
+  )
+}
+
 export function DiscoverBar({
   categories,
   params,
@@ -33,10 +89,10 @@ export function DiscoverBar({
   tags: string[]
   update: (values: Changes) => void
 }) {
-  const [menu, setMenu] = useState<Menu>()
+  const [popup, setPopup] = useState<{ menu: Menu; trigger: HTMLButtonElement }>()
+  const menu = popup?.menu
   const root = useRef<HTMLDivElement>(null)
   const nav = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement | null>(null)
   const category = params.get('category') || ''
   const tag = params.get('tag') || ''
   const applied = readSelection(params)
@@ -46,11 +102,11 @@ export function DiscoverBar({
   const label = isDate(day) ? day.slice(5).replace('-', '月') + '日' : timeOptions[day]
   const timeLabel = [label, clock && clock + ' 起'].filter(Boolean).join(' ') || '时间'
   const toggle = (next: Menu, button: HTMLButtonElement) => {
-    trigger.current = button
-    setMenu(menu === next ? undefined : next)
+    setPopup(menu === next ? undefined : { menu: next, trigger: button })
   }
   const apply = (changes: Changes) => {
-    setMenu(undefined)
+    popup?.trigger.focus({ preventScroll: true })
+    setPopup(undefined)
     update(changes)
     window.scrollTo(0, 0)
   }
@@ -91,15 +147,15 @@ export function DiscoverBar({
     }
   }, [menu])
   useEffect(() => {
-    if (!menu) return
+    if (!popup) return
     const host = root.current
     function outside(event: Event) {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setMenu(undefined)
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setPopup(undefined)
     }
     function escape(event: KeyboardEvent) {
       if (event.key === 'Escape' && !host?.querySelector('dialog[open]')) {
-        setMenu(undefined)
-        trigger.current?.focus()
+        setPopup(undefined)
+        popup?.trigger.focus()
       }
     }
     document.addEventListener('pointerdown', outside)
@@ -110,7 +166,7 @@ export function DiscoverBar({
       document.removeEventListener('focusin', outside)
       document.removeEventListener('keydown', escape)
     }
-  }, [menu])
+  }, [popup])
 
   const dropdown = (key: 'sort' | 'time', label: string, chosen: boolean) => (
     <button
@@ -150,7 +206,7 @@ export function DiscoverBar({
         ))}
       </div>
       <div className="browse-filters">
-        <div className="quick-filters">
+        <QuickFilterStrip key={category + seeking} selectedTime={day || clock ? timeLabel : ''}>
           {category === 'COMPETITION' && (
             <div className="competition-switch" role="group" aria-label="竞赛组队方式">
               <button
@@ -179,7 +235,7 @@ export function DiscoverBar({
               {dropdown('time', timeLabel, !!day || !!clock)}
             </>
           )}
-        </div>
+        </QuickFilterStrip>
         {(!seeking || tagList.length > 0) && (
           <button
             className="discover-filter-toggle"
@@ -196,7 +252,7 @@ export function DiscoverBar({
       </div>
       {menu && (
         <>
-          <div className="discover-shade" aria-hidden="true" onClick={() => setMenu(undefined)} />
+          <div className="discover-shade" aria-hidden="true" onClick={() => setPopup(undefined)} />
           <div key={menu} className={'discover-dropdown ' + menu} role="dialog" aria-label={names[menu]}>
             {menu === 'sort' && optionList(sorts, applied.sort, (sort) => apply({ sort }))}
             {menu === 'time' && <QuickTime initial={applied} apply={apply} render={optionList} />}
@@ -228,7 +284,7 @@ function QuickTime({
 }: {
   initial: Selection
   apply: (changes: Changes) => void
-  render: (options: Record<string, string>, value: string, choose: (v: string) => void) => React.ReactNode
+  render: (options: Record<string, string>, value: string, choose: (v: string) => void) => ReactNode
 }) {
   const value = initial.time
   const [custom, setCustom] = useState(isDate(value))
@@ -281,6 +337,37 @@ function FilterGrid({
       {label}
     </button>
   )
+  const sections = groups.map(([label, key, options]) => (
+    <fieldset key={key}>
+      <legend>{label}</legend>
+      <div className={key === 'time' ? 'discover-chips time-choices' : 'discover-chips'}>
+        {Object.entries(options).map(([v, text]) => (
+          <button
+            type="button"
+            key={v}
+            aria-pressed={(key === 'time' && custom ? 'date' : draft[key]) === v}
+            onClick={() => {
+              if (key === 'time') {
+                setCustom(v === 'date')
+                setDraft({
+                  ...draft,
+                  ...selectTime(
+                    v === 'date' ? (isDate(draft.time) ? draft.time : shanghaiDay()) : v,
+                  ),
+                })
+              } else setDraft({ ...draft, [key]: v })
+            }}
+          >
+            {key === 'time' && v === '' ? '不限' : text}
+          </button>
+        ))}
+        {key === 'time' && switcher('evening', '晚上 18:00 起')}
+      </div>
+      {key === 'time' && custom && (
+        <StartFields day={draft.time} clock={draft.start_after} change={(day, clock) => setDraft(withStart(draft, day, clock))} />
+      )}
+    </fieldset>
+  ))
   return (
     <form
       className="discover-filter-form"
@@ -308,46 +395,19 @@ function FilterGrid({
           </fieldset>
         )}
         {!seeking && (
-          <>
-            {groups.map(([label, key, options]) => (
-              <fieldset key={key}>
-                <legend>{label}</legend>
-                <div className={key === 'time' ? 'discover-chips time-choices' : 'discover-chips'}>
-                  {Object.entries(options).map(([v, text]) => (
-                    <button
-                      type="button"
-                      key={v}
-                      aria-pressed={(key === 'time' && custom ? 'date' : draft[key]) === v}
-                      onClick={() => {
-                        if (key === 'time') {
-                          setCustom(v === 'date')
-                          setDraft({
-                            ...draft,
-                            ...selectTime(
-                              v === 'date' ? (isDate(draft.time) ? draft.time : shanghaiDay()) : v,
-                            ),
-                          })
-                        } else setDraft({ ...draft, [key]: v })
-                      }}
-                    >
-                      {key === 'time' && v === '' ? '不限' : text}
-                    </button>
-                  ))}
-                  {key === 'time' && switcher('evening', '晚上 18:00 起')}
+          <div className="discover-filter-columns">
+            <div>{sections.slice(0, 2)}</div>
+            <div>
+              {sections.slice(2)}
+              <fieldset>
+                <legend>更多条件</legend>
+                <div className="discover-chips">
+                  {signedIn && switcher('hide_conflicts', '隐藏与我冲突的场次')}
+                  {switcher('include_full', '包含已招满的队伍')}
                 </div>
-                {key === 'time' && custom && (
-                  <StartFields day={draft.time} clock={draft.start_after} change={(day, clock) => setDraft(withStart(draft, day, clock))} />
-                )}
               </fieldset>
-            ))}
-            <fieldset>
-              <legend>更多条件</legend>
-              <div className="discover-chips">
-                {signedIn && switcher('hide_conflicts', '隐藏与我冲突的场次')}
-                {switcher('include_full', '包含已招满的队伍')}
-              </div>
-            </fieldset>
-          </>
+            </div>
+          </div>
         )}
       </div>
       <div className="discover-filter-actions">

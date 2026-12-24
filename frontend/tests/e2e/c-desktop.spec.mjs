@@ -53,7 +53,7 @@ test('C1 指定分钟贯穿搜索、订阅匹配、提醒与非法输入', async
   await button(p, '保存订阅').click()
   await expect(p.getByText('订阅已保存，只提醒未来发布的招募')).toBeVisible()
   const [sub] = await app.api(2, '/me/subscriptions')
-  expect(sub).toMatchObject({ time: day(10), start_after: '15:07' })
+  expect(sub).toMatchObject({ city_id: '2001', time: day(10), start_after: '15:07' })
   await app.publish(slot('15:06', '下午球场第二组'))
   const match = await app.publish(slot('15:07', '下午球场第三组'))
   expect(await app.rows('SELECT recruitment_id::text AS id FROM subscription_matches WHERE user_id=102'))
@@ -65,7 +65,7 @@ test('C1 指定分钟贯穿搜索、订阅匹配、提醒与非法输入', async
   const resume = { time: day(10), start_after: '15:07' }
   await app.api(2, '/me/discovery-resume', resume, 'PUT')
   expect(await app.api(2, '/me/discovery-resume')).toMatchObject(resume)
-  await app.api(2, '/me/subscriptions', { name: '相同时间', ...resume }).then(result => {
+  await app.api(2, '/me/subscriptions', { name: '相同时间', city_id: sub.city_id, ...resume }).then(result => {
     expect(result).toMatchObject({ existing: true, id: sub.id })
   })
   for (const clock of ['24:00', '15:60', '15:07&evening=true'])

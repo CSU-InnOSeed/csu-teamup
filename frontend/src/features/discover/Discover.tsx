@@ -9,7 +9,7 @@ import { Failure, Skeleton } from '../../shared/ui/Feedback'
 import { Icon } from '../../shared/ui/Icon'
 import { Modal } from '../../shared/ui/Modal'
 import { DiscoverBar } from './DiscoverBar'
-import { filterKeys } from './filterOptions'
+import { filterKeys, resetSelection } from './filterOptions'
 import { DiscoverFeed } from './DiscoverFeed'
 import { VerificationHelp } from './SearchResume'
 import { useLocatedCity } from './location'
@@ -46,7 +46,9 @@ export default function Discover({
   const autoLocate = requestedScope !== 'all' && !waitingForProfile && !me?.verification.verified
   const { city: locatedCity, retry } = useLocatedCity(active && autoLocate)
   const locating = autoLocate && locatedCity === undefined
-  const cityId = autoLocate ? locatedCity?.id : identity?.city_id
+  // 游客先浏览全国，定位结果只作提示。明确选了本市才按设备位置筛选。
+  const cityId = identity?.city_id ?? (autoLocate && requestedScope === 'city' ? locatedCity?.id : undefined)
+  const suggestedCity = autoLocate && requestedScope !== 'city' ? locatedCity : undefined
   // 订阅链接中的学校、校区必须与当前认证身份一致。
   const requestedSchool = params.get('school_id')
   const requestedCampus = params.get('campus_id')
@@ -74,10 +76,9 @@ export default function Discover({
   const regionLabels = { all: '全国', city: identity ? '校区所在城市' : '本城市', school: '本校', campus: '本校区' }
   const regions: Region[] = identity ? ['all', 'city', 'school', 'campus'] : ['all', 'city']
   const locationLabel = waitingForProfile && requestedScope !== 'all' ? '核对中…'
-    : locating ? '定位中…'
     : regionNames[region] || regionLabels[region]
   const activeFilters = seeking ? [] : filterKeys.filter((key) => params.has(key))
-  const filtered = Boolean(category || keyword || activeTag || activeFilters.length)
+  const filtered = Boolean(category || activeTag || activeFilters.length)
   const choices = categoryOrder.flatMap((code) =>
     (categories.data || []).filter((item) => item.code === code && item.enabled),
   )
@@ -92,7 +93,6 @@ export default function Discover({
     category,
   }
   const feedPath = query('/recruitments', filters)
-  const waitingForScope = waitingForProfile || locating
   const timeValue = seeking ? '' : params.get('time') || ''
   const invalidStart = !seeking && !validStart(timeValue, params.get('start_after') || '', params.get('evening') === 'true')
   const expired = isDate(timeValue) && timeValue < shanghaiDay()
@@ -113,7 +113,7 @@ export default function Discover({
 
   function switchRegion(next: Region) {
     const school = next === 'school' || next === 'campus'
-    if (next === 'city' && !identity && !locating && region !== 'city') retry()
+    if (next === 'city' && !identity && !locating && (!autoLocate || !locatedCity)) retry()
     update({
       scope: school ? 'school' : next,
       school_id: school && identity ? identity.school_id : '',
@@ -122,6 +122,21 @@ export default function Discover({
     })
     setPanel(undefined)
     window.scrollTo(0, 0)
+  }
+
+  const emptyActions = []
+  if (keyword) emptyActions.push({ label: '清除关键词', run: () => update({ q: '' }) })
+  if (!seeking && params.get('start_after')) {
+    emptyActions.push({ label: '清除时刻，查看当天活动', run: () => update({ start_after: '' }) })
+  }
+  if (filtered) {
+    emptyActions.push({
+      label: '清除筛选',
+      run: () => update({ ...resetSelection, category: '', seeking: '', tag: '' }),
+    })
+  }
+  if (region !== 'all') {
+    emptyActions.push({ label: '查看全国公开招募', run: () => switchRegion('all') })
   }
 
   return (
@@ -186,6 +201,16 @@ export default function Discover({
         )}
         <Failure error={categories.error} retry={categories.reload} />
       </div>
+      {active && suggestedCity && (
+        <div className="city-suggestion" role="status">
+          <Icon name="pin" size={16} />
+          <span>定位到{suggestedCity.name}</span>
+          <button type="button" className="link-button" onClick={() => switchRegion('city')}>切换到本市</button>
+          <button type="button" className="icon-button" aria-label="关闭提示，继续浏览全国" onClick={() => switchRegion('all')}>
+            <Icon name="close" size={17} />
+          </button>
+        </div>
+      )}
       <main className="page tab-page">
         {invalidStart || expired || badCategory || (params.has('hide_conflicts') && !signedIn) ? (
           <div className="banner stack">
@@ -208,7 +233,7 @@ export default function Discover({
           </div>
         ) : waitingForProfile && profile.error ? (
           <Failure error={profile.error} retry={profile.reload} />
-        ) : waitingForScope ? (
+        ) : waitingForProfile ? (
           <Skeleton />
         ) : (
           <DiscoverFeed
@@ -229,22 +254,12 @@ export default function Discover({
             active={active}
             scope={region}
             filtered={filtered}
-            keyword={keyword}
+            emptyActions={emptyActions}
             tag={activeTag}
             onTags={setTags}
-            clearClock={() => update({ start_after: '' })}
-            clear={() =>
-              update({
-                q: '',
-                category: '',
-                seeking: '',
-                tag: '',
-                ...Object.fromEntries(filterKeys.map((key) => [key, ''])),
-              })
-            }
           />
         )}
-        {active && signedIn && me && !waitingForScope && !invalidStart && !expired && params.get('subscribe') === '1' && (
+        {active && signedIn && me && !invalidStart && !expired && params.get('subscribe') === '1' && (
           <Suspense fallback={null}>
             <Subscribe path={feedPath} entry={entry} me={me} onClose={() => update({ subscribe: '' })} />
           </Suspense>
@@ -271,7 +286,7 @@ export default function Discover({
           </div>
         </Modal>
       )}
-      {active && panel === 'verify' && !waitingForScope && (
+      {active && panel === 'verify' && !waitingForProfile && (
         <VerificationHelp signedIn={signedIn} path={feedPath} close={() => setPanel(undefined)} />
       )}
       <Link
