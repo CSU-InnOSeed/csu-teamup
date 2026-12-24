@@ -90,6 +90,8 @@ export const test = base.extend({
         return r.status() === 204 ? null : await r.json()
       }
       async function page(user, mobile = false, timezoneId = 'Asia/Shanghai') {
+        if (typeof user === 'string' && user.startsWith('reviewer') && !process.env.TEAMUP_ADMIN_DIR)
+          throw new Error('跨端测试需要将 TEAMUP_ADMIN_DIR 设为已构建的管理端仓库路径')
         const context = await browser.newContext({
           baseURL,
           timezoneId,

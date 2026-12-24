@@ -14,8 +14,8 @@ export class ApiError extends Error {
   retryAfter: number
   requestId?: string
 
-  constructor(status: number, code: string, retryAfter = 0, requestId?: string, path = '', admin = false) {
-    super(errorMessage(status, code, path.split('?')[0], admin, retryAfter))
+  constructor(status: number, code: string, retryAfter = 0, requestId?: string, path = '') {
+    super(errorMessage(status, code, path.split('?')[0], retryAfter))
     this.status = status
     this.code = code
     this.retryAfter = retryAfter
@@ -63,8 +63,7 @@ function createApi(namespace: string, storageKey: string) {
 
   channel?.addEventListener('message', ({ data }) => {
     if (data === 'logout') update(null)
-    const adminPage = /^\/admin(?:\/|$)/i.test(window.location.pathname)
-    if (data === 'login' && adminPage === namespace.startsWith('/admin/')) window.location.reload()
+    if (data === 'login') window.location.reload()
   })
 
   async function readSession(response: Response): Promise<Tokens> {
@@ -111,7 +110,6 @@ function createApi(namespace: string, storageKey: string) {
       Number(response.headers.get('Retry-After')) || 0,
       typeof result?.request_id === 'string' ? result.request_id : response.headers.get('X-Request-ID') || undefined,
       path,
-      namespace.startsWith('/admin/'),
     )
     error.preview = result?.preview
     throw error
@@ -197,7 +195,6 @@ function createApi(namespace: string, storageKey: string) {
 }
 
 export const student = createApi('/api/v1', 'teamup.student')
-export const admin = createApi('/admin/api/v1', 'teamup.admin')
 export type Api = typeof student
 
 export function query(path: string, params: Record<string, string | number | undefined>) {

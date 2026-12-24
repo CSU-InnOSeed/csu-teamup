@@ -17,7 +17,7 @@
 | P1 | [B4 联系方式](prd-b4-contact-choice.md) | [站内私聊、二维码与转让](../../tests/e2e/b4-contact.spec.mjs) |
 | P1 | [B5 竞赛岗位与调剂](prd-b5-competition-roles.md) | [岗位、同意与容量](../../tests/e2e/b5-roles.spec.mjs) |
 
-本地配对后端的完整提交号见 [backend-revision](../../tests/e2e/backend-revision)。新接口及响应字段见配对后端的 `docs/api.md`。历史配对及测试结果仅对应下方注明的日期。
+学生端与 Go 服务使用同一提交，接口定义见[后端接口文档](../../../docs/api.md)。历史配对及测试结果仅对应下方注明的日期。
 
 ## 2026 年 12 月 15 日开发基线
 
@@ -134,7 +134,7 @@
 ## 版本核对
 
 - 前端功能提交为 `8c095071d10a4cf95b06a9eff85a5dd8a52b0b90`。配套后端提交为 `cd0958520e258dd99f49b7efad8a36feafda2374`。前端 `3fe6c53d19a2e2fb974b8710a79b71b273dff2ea` 只加强了审批测试，后续纯文档提交沿用这组配对。
-- [backend-revision](../../tests/e2e/backend-revision) 提供完整后端提交号。配对工作流默认读取此文件，后端实现有变化时应同时核对它。
+- 需要跨端回归时，按[测试说明](../../tests/e2e/README.md)指定独立管理端仓库。
 - [前端功能目录](../../src/features) · [后端模块目录](../../../csu-teamup/internal/modules) · [迁移与恢复](../../../csu-teamup/docs/operations.md) · [接口与统计](../../../csu-teamup/docs/api.md)
 - 真实服务联调、Git 远端发布、生产数据迁移和手机真机验收均单独记录。浏览器测试仅使用独立的测试服务。
 

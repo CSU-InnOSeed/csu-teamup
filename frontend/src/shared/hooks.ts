@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ApiError, admin, newKey, student, type Api } from './api'
+import { ApiError, newKey, student, type Api } from './api'
 import { type Entry, type Me } from './model'
 
 export function usePageTransition<T extends HTMLElement>(pathname: string) {
@@ -162,8 +162,6 @@ export function useCommand(api: Api = student) {
     return result
   }
 }
-
-export const useAdminSession = () => useSession(admin)
 
 export function useCampusLabel(me?: Me) {
   const { school, campus } = useCampusNames(me?.verification.identity)

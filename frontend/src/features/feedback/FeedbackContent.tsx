@@ -1,4 +1,3 @@
-import { admin } from '../../shared/api'
 import { Section } from '../../shared/ui/Layout'
 import { SecureImage } from '../../shared/ui/Media'
 import { When } from '../../shared/ui/When'
@@ -22,7 +21,7 @@ export function FeedbackStatus({ status }: Pick<FeedbackItem, 'status'>) {
     : <span className="badge green">已回复</span>
 }
 
-export function FeedbackContent({ item, review = false }: { item: FeedbackDetail; review?: boolean }) {
+export function FeedbackContent({ item }: { item: FeedbackDetail }) {
   return (
     <>
       <Section className="feedback-content">
@@ -30,15 +29,13 @@ export function FeedbackContent({ item, review = false }: { item: FeedbackDetail
           <small><When date={item.created_at} full /></small>
           <FeedbackStatus status={item.status} />
         </div>
-        {review && <small>反馈编号 {item.id} · 用户编号 {item.user_id}</small>}
         {item.message && <p className="article">{item.message}</p>}
         {item.asset_ids.length > 0 && (
           <div className="photo-grid">
             {item.asset_ids.map((asset, index) => (
               <SecureImage
                 key={asset}
-                api={review ? admin : undefined}
-                path={review ? '/feedback/' + item.id + '/assets/' + asset : '/assets/' + asset + '/content'}
+                path={'/assets/' + asset + '/content'}
                 alt={'反馈图片 ' + (index + 1)}
                 className="asset-photo"
                 previewable

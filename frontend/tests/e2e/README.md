@@ -1,6 +1,6 @@
 # 麓伴浏览器回归
 
-Playwright 启动前端生产预览，逐例启动 Go 测试二进制。测试要求两个仓库位于同一父目录，或由 `TEAMUP_BACKEND_DIR` 指向对应后端目录。请使用支持项目版本的 Node.js、Go、Chrome 或 Chromium，以及独立的本地 PostgreSQL 与 Redis。测试只接受回环地址，数据库角色需要在这台测试实例上创建和删除临时数据库的权限。
+Playwright 启动前端生产预览，逐例启动 Go 测试二进制。默认从上级目录编译 Go 服务，可通过 `TEAMUP_BACKEND_DIR` 覆盖。涉及管理端页面的测试需先在独立管理端仓库执行 `npm ci` 和 `npm run build`，然后指定 `TEAMUP_ADMIN_DIR` 为其绝对路径。单独的学生端用例无需启动管理端。请使用支持项目版本的 Node.js、Go、Chrome 或 Chromium，以及独立的本地 PostgreSQL 与 Redis。测试只接受回环地址，数据库角色需要在这台测试实例上创建和删除临时数据库的权限。
 
 ## 运行方法
 
@@ -13,20 +13,19 @@ npm run build
 $env:TEAMUP_E2E_POSTGRES = 'postgresql://test_user:test_password@127.0.0.1:5432/postgres?sslmode=disable'
 $env:TEAMUP_E2E_REDIS = 'redis://127.0.0.1:6379/15'
 npm run test:e2e -- 02-applications
+$env:TEAMUP_ADMIN_DIR = (Resolve-Path ../../csu-teamup-frontend).Path
 npm run test:e2e -- --repeat-each=2
 ```
 
-默认预览端口为 25931，API 端口为 28910。需调整时设置 `TEAMUP_E2E_PORT` 和 `TEAMUP_E2E_API_PORT`。默认结果目录为 `test-results`，可用 `TEAMUP_E2E_OUTPUT` 指向独立测试目录。该目录仅用于本次 Playwright 输出，每次执行会自动重建。
+默认学生端预览端口为 25931，管理端预览端口为 25932（可用 `TEAMUP_E2E_ADMIN_PORT` 调整），API 端口为 28910。需调整时设置 `TEAMUP_E2E_PORT` 和 `TEAMUP_E2E_API_PORT`。默认结果目录为 `test-results`，可用 `TEAMUP_E2E_OUTPUT` 指向独立测试目录。该目录仅用于本次 Playwright 输出，每次执行会自动重建。
 
 每次用例由夹具创建随机名称的 `teamup_e2e_` 数据库并执行实际迁移。Redis 读写带有相同随机前缀。文件和邮件只保存在测试进程内。浏览器与 API 关闭后，夹具删除当次创建的数据库和缓存键。失败时保留本地截图和跟踪文件。跟踪文件含测试账号的登录请求和响应，勿公开发布。
 
 ## 配对与整体验收
 
-[backend-revision](backend-revision) 记录配套后端完整的 Git 提交号。使用该版之前，在前端根目录执行以下命令核对本地检出的后端。在同级目录以外时，把命令中的路径换为 `TEAMUP_BACKEND_DIR` 的值。
+执行全量验收前配置好管理端路径和临时数据库。
 
 ```powershell
-Get-Content -LiteralPath tests/e2e/backend-revision
-git -C ../csu-teamup rev-parse HEAD
 npm test
 npm run lint
 npm run build
@@ -35,7 +34,7 @@ npm run test:e2e:ci
 
 `test:e2e:ci` 先按文件独立运行各模块和跨模块周报，再将整组测试连续执行两次。测试运行时使用同一个预览端口，单进程串行，失败即返回非零退出码，未配置自动重试。`npm run test:e2e` 只跑一次全量。可设置 `TEAMUP_E2E_SCREENS` 将关键步骤截图保存到独立目录，用于核对桌面和手机视口，建议与失败跟踪目录分开。测试数据为本地生成的虚拟账号和队伍。
 
-[配对工作流](../../.github/workflows/teamup-regression.yml) 仅手动触发。先确认配套后端提交可在远端读取。默认从版本文件读取，临时核对其他版本可传 40 位小写十六进制的 `backend_sha`。私有跨仓库检出需要将只读凭据配置到 `TEAMUP_BACKEND_READ_TOKEN`。工作流在独立 PostgreSQL 和 Redis 服务上运行，不连接开发数据库，也不创建标签或部署。
+跨仓库验收工作流由管理端仓库维护。
 
 ## 用例索引
 

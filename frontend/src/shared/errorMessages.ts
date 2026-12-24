@@ -14,9 +14,6 @@ const messages: Record<string, string> = {
   verification_pending: '已有一份校园认证申请正在审核。请在「校园认证」中查看进度，如需修改，请先撤回申请。',
   student_number_unavailable: '该校的学号当前无法用于认证。请核对学校和学号，如信息无误，请联系管理员核实。',
   review_timed_out: '这份申请已超过审核期限，请刷新审核列表查看最新状态。',
-  suggestion_entry_disabled: '学校、城市或校区已停用。请先在「学校与分类」中核实状态，再处理补录。',
-  suggestion_city_conflict: '该校区已归属其他城市。请在「学校与分类」中核对，当前申请仍待处理。',
-  city_change_confirmation_required: '校区所属城市发生了变化，请先查看影响范围，再确认修改。',
   invalid_asset: '附件可能已过期或无法用于当前表单，请移除对应图片后重新上传。',
   image_too_large_after_processing: '图片处理后仍超过大小限制，请降低分辨率或压缩后重新上传。',
   image_too_large: '上传文件过大，请重新选择图片或裁去无关区域。',
@@ -44,7 +41,6 @@ const messages: Record<string, string> = {
   email_unavailable: '该邮箱当前无法绑定，请核对地址或使用其他邮箱。',
   phone_unavailable: '该手机号当前无法绑定，请核对号码或使用其他手机号。',
   account_restricted: '账号当前受限，请通过账号申诉查询处理进度或提交说明。',
-  cannot_remove_own_system_role: '不能撤销自己的系统管理员角色，请由其他有权限的管理员操作。',
   invalid_end_at: '活动结束时间已到，请选择晚于当前时间的结束时间。',
   schedule_conflict: '日程有新的冲突，请刷新后检查并选择是否继续。',
   application_review_changed: '申请条件已更新，请等学生确认后再处理。',
@@ -107,8 +103,6 @@ const fieldHints: Record<string, string> = {
   '/me': '请核对昵称（2–20 字，不能使用手机号）和简介（最多 200 字）。兴趣和技能各限 5 项，每项最多 15 字。',
   '/auth/email-challenges': '请检查邮箱地址是否完整，例如 name@example.com，并确认当前验证方式。',
   '/auth/sms-challenges': '请检查手机号，输入 11 位大陆手机号码，可使用 +86 前缀。',
-  '/auth/password': '请检查新密码长度，管理员密码须为 12–72 字节，中文等字符会占用多个字节。',
-  '/admins': '请检查管理员用户名和临时密码，临时密码须为 12–72 字节。',
   '/verification-requests': '请核对学校、校区、姓名和学号，上传 1–3 张身份证明，并确认已同意材料使用说明。',
   '/school-suggestions': '请填写学校全名和所在城市。校区名称可留空，各项最多 100 字。',
   '/reports': '请核对举报对象和理由，说明需为 10–500 字，证据图片最多 3 张。',
@@ -121,10 +115,6 @@ function fieldHint(path: string) {
     return '请核对招募标题（最多 40 字）、活动说明（最多 2000 字）、起止时间、队伍人数和联系入口。'
   if (/^\/recruitments\/\d+\/applications$/.test(path))
     return '申请留言不能为空，请输入 1–300 字，去掉首尾空格后再提交。'
-  if (/^\/school-suggestions\/\d+\/resolve$/.test(path))
-    return '补录时请填全学校、校区和城市。仅回复时，请填写 1–300 字的处理结论。'
-  if (/^\/verification-requests\/\d+\/(approve|reject)$/.test(path))
-    return '请核对认证有效期和处理说明，退回申请时须填写原因。'
   return '提交内容未通过校验，请检查必填项、文字长度和所选选项。'
 }
 
@@ -143,11 +133,7 @@ const statusHints: Record<number, string> = {
   504: '服务器响应超时，请先查看操作结果，避免重复提交。',
 }
 
-export function errorMessage(status: number, code: string, path: string, admin: boolean, retryAfter: number) {
-  if (admin && status === 401 && path === '/auth/login')
-    return '管理员登录失败，请核对管理员账号和密码，并确认账号仍处于启用状态。'
-  if (admin && status === 401 && path === '/auth/password')
-    return '无法验证当前密码或登录状态，请核对原密码，必要时重新登录。'
+export function errorMessage(status: number, code: string, path: string, retryAfter: number) {
   if (status === 429) {
     const reason = code === 'application_rate_limited'
       ? '同一招募的申请需间隔 1 分钟，24 小时内最多申请 3 次。'
