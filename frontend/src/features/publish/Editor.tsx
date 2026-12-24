@@ -10,6 +10,7 @@ import {
   feeNames,
   visibilityNames,
 } from '../../shared/model'
+import { navigateBack } from '../../shared/navigation'
 import { Failure } from '../../shared/ui/Feedback'
 import { Field } from '../../shared/ui/Field'
 import { Icon } from '../../shared/ui/Icon'
@@ -162,7 +163,7 @@ export function Editor(props: EditorProps) {
             if (preview) setPreview(false)
             else {
               if (!dirty && !uploads) finishEditing()
-              void navigate(back)
+              navigateBack(navigate, back)
             }
           }
         }}
