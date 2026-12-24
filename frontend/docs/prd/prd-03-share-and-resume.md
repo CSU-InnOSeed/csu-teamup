@@ -119,7 +119,7 @@
 
 现有分享接口只返回标题和路径，需要由服务端裁剪允许外发的字段。普通详情接口在无权读取时可能直接返回不可用，引导页应同时覆盖这条路径。认证通知目前仅指向认证页，跨设备继续依赖账号下的记录。此处不重复保存认证材料。
 
-现有实现见 [recruitment/RecruitmentPage.tsx](../../src/features/recruitment/RecruitmentPage.tsx) · [account/VerificationPage.tsx](../../src/features/account/VerificationPage.tsx) · [personal/Messages.tsx](../../src/features/personal/Messages.tsx) · [application/recruitments.go](../../../csu-teamup/internal/modules/recruitment/application/recruitments.go)。
+现有实现见 [recruitment/RecruitmentPage.tsx](../../src/features/recruitment/RecruitmentPage.tsx) · [account/VerificationPage.tsx](../../src/features/account/VerificationPage.tsx) · [personal/Messages.tsx](../../src/features/personal/Messages.tsx) · [application/recruitments.go](../../../internal/modules/recruitment/application/recruitments.go)。
 
 关联需求见 [01 学生找回密码与账号管理](prd-01-account-recovery.md) · [02 申请进度与队长审批](prd-02-applications.md) · [04 邮件提醒与通知偏好](prd-04-email-notifications.md) · [06 组队名片与定向邀请](prd-06-member-invitations.md) · [09 候补与空位确认](prd-09-waitlist.md)。
 

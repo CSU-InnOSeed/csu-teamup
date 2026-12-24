@@ -9,34 +9,23 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func appealEmail(email, challenge, code string) *accountdomain.EmailProof {
-	if email == "" {
-		return nil
-	}
-	return &accountdomain.EmailProof{Email: email, Challenge: challenge, Code: code}
-}
-
 func RegisterStudent(r, u *gin.RouterGroup, s *app.Service, middleware transport.Middleware) {
 	r.POST("/auth/account-appeals", middleware.Rate("appeal", 30), func(c *gin.Context) {
 		in, ok := transport.Body[struct {
-			accountdomain.Proof
-			Email   string `json:"email"`
+			accountdomain.EmailProof
 			Message string `json:"message"`
 		}](c, false)
 		if ok {
 			transport.Respond(c, 201, func() (domain.Appeal, error) {
-				return s.AccountAppeal(transport.Context(c), in.Proof, appealEmail(in.Email, in.Challenge, in.Code), in.Message)
+				return s.AccountAppeal(transport.Context(c), in.EmailProof, in.Message)
 			})
 		}
 	})
 	r.POST("/auth/account-appeals/:id/status", middleware.Rate("appeal", 30), transport.ParameterIDs("id"), func(c *gin.Context) {
-		in, ok := transport.Body[struct {
-			accountdomain.Proof
-			Email string `json:"email"`
-		}](c, false)
+		in, ok := transport.Body[accountdomain.EmailProof](c, false)
 		if ok {
 			transport.Respond(c, 200, func() (domain.Appeal, error) {
-				return s.AccountAppealStatus(transport.Context(c), in.Proof, appealEmail(in.Email, in.Challenge, in.Code), transport.IDParam(c, "id"))
+				return s.AccountAppealStatus(transport.Context(c), in, transport.IDParam(c, "id"))
 			})
 		}
 	})

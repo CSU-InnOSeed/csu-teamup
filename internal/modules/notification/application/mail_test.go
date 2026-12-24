@@ -9,6 +9,20 @@ import (
 	"csu-teamup/internal/shared"
 )
 
+func TestMailSite(t *testing.T) {
+	s := Service{Website: "https://students.example.org/"}
+	if got := s.mailSite(verificationReview); got != "https://students.example.org" {
+		t.Fatalf("same site review link: %q", got)
+	}
+	s.AdminWebsite = "https://ops.example.org/"
+	if got := s.mailSite(verificationReview); got != "https://ops.example.org" {
+		t.Fatalf("separate review site: %q", got)
+	}
+	if got := s.mailSite("APPLICATION"); got != "https://students.example.org" {
+		t.Fatalf("student link: %q", got)
+	}
+}
+
 func TestDeliveryOutcomes(t *testing.T) {
 	for _, tc := range []struct {
 		err     error

@@ -30,6 +30,9 @@ func TestLoadConfigFromYAML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if cfg.AdminWebsite != "http://localhost:5174" {
+		t.Fatal("admin site not loaded")
+	}
 	if len(cfg.VerificationReviewers) != 2 || cfg.VerificationReviewers[1] != "two@example.org" {
 		t.Fatal("review recipients not loaded")
 	}
@@ -52,5 +55,28 @@ func TestLoadConfigFromYAML(t *testing.T) {
 
 	if _, err := LoadConfig("../../deploy/local/config.yaml", true); err != nil {
 		t.Fatalf("invalid Compose application config: %v", err)
+	}
+}
+
+func TestOptionalAdminWebsite(t *testing.T) {
+	data, err := os.ReadFile("../../deploy/local/config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := strings.Replace(string(data), `admin_website: "http://localhost:5174"`, "", 1)
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	for _, site := range []string{"", "https://ops.example.org/", "https://ops.example.org/admin", "https://ops.example.org/?id=1", "https://ops.example.org/#page", "https://user@ops.example.org", "ftp://ops.example.org"} {
+		config := base
+		if site != "" {
+			config += "\nadmin_website: " + site + "\n"
+		}
+		if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(path, true)
+		wantOK := site == "" || site == "https://ops.example.org/"
+		if (err == nil) != wantOK || (wantOK && cfg.AdminWebsite != site) {
+			t.Errorf("admin_website %q: %v", site, err)
+		}
 	}
 }

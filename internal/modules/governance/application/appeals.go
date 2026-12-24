@@ -55,43 +55,32 @@ type AppealInput struct {
 	Message  string    `json:"message"`
 }
 
-func (s *Service) appealUser(ctx context.Context, p accountdomain.Proof, email *accountdomain.EmailProof) (shared.ID, error) {
-	if email != nil && email.Email != "" {
-		address, err := s.Account.ConsumeEmail(ctx, 0, *email, "appeal")
-		if err != nil {
-			return 0, err
-		}
-		var u accountdomain.User
-		if err := s.DB.WithContext(ctx).Take(&u, "email=? AND status='DISABLED'", address).Error; err != nil {
-			return 0, storage.Missing(err)
-		}
-		return u.ID, nil
-	}
-	phone, err := s.Account.ConsumeSMS(ctx, 0, p, "appeal")
+func (s *Service) appealUser(ctx context.Context, email accountdomain.EmailProof) (shared.ID, error) {
+	address, err := s.Account.ConsumeEmail(ctx, 0, email, "appeal")
 	if err != nil {
 		return 0, err
 	}
 	var u accountdomain.User
-	if err := s.DB.WithContext(ctx).Take(&u, "phone=? AND status='DISABLED'", phone).Error; err != nil {
+	if err := s.DB.WithContext(ctx).Take(&u, "email=? AND status='DISABLED'", address).Error; err != nil {
 		return 0, storage.Missing(err)
 	}
 	return u.ID, nil
 }
 
-func (s *Service) AccountAppeal(ctx context.Context, p accountdomain.Proof, email *accountdomain.EmailProof, message string) (domain.Appeal, error) {
+func (s *Service) AccountAppeal(ctx context.Context, email accountdomain.EmailProof, message string) (domain.Appeal, error) {
 	if !shared.ValidLength(strings.TrimSpace(message), 10, 500) {
 		return domain.Appeal{}, shared.ErrInvalid
 	}
-	id, err := s.appealUser(ctx, p, email)
+	id, err := s.appealUser(ctx, email)
 	if err != nil {
 		return domain.Appeal{}, err
 	}
 	return s.createAppeal(ctx, id, AppealInput{Type: "ACCOUNT", ObjectID: id, Message: message})
 }
 
-func (s *Service) AccountAppealStatus(ctx context.Context, p accountdomain.Proof, email *accountdomain.EmailProof, id shared.ID) (domain.Appeal, error) {
+func (s *Service) AccountAppealStatus(ctx context.Context, email accountdomain.EmailProof, id shared.ID) (domain.Appeal, error) {
 	var appeal domain.Appeal
-	user, err := s.appealUser(ctx, p, email)
+	user, err := s.appealUser(ctx, email)
 	if err != nil {
 		return appeal, err
 	}

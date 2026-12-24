@@ -97,7 +97,7 @@
 | POST `/auth/register` | `email, challenge_id, code, username, password, agreement_version, return_to?`，校验注册邮箱验证码并创建账号，返回与登录相同的令牌对。用户名 3–20 位，以字母开头，可含字母、数字和下划线且不区分大小写；密码 8–72 位 |
 | POST `/auth/login` | `account, password, return_to?`，`account` 为用户名或邮箱，返回 `access_token, refresh_token, expires_in, return_to?` |
 | GET `/auth/username-availability?username=` | 注册前检查用户名是否可用，返回 `{"available": bool}`；用户名格式非法返回 422 |
-| POST `/auth/sms-challenges` | `phone, purpose`。支持 `deletion`、`appeal`。注销发码需要登录 |
+| POST `/auth/sms-challenges` | `phone, purpose`。仅支持 `deletion`，需要登录 |
 | POST `/auth/refresh` | `refresh_token`，返回新令牌对，旧 refresh token 随即失效 |
 | POST `/auth/logout` | 撤销当前令牌家族 |
 | GET `/help` | 公开的审核时段和申诉说明 |
@@ -161,7 +161,7 @@
 | POST `/feedback` | 登录即可提交，无需校园认证。`message` 与 `asset_ids` 至少提供一项。文字去除首尾空白后最多 1000 字，最多绑定 3 张本人上传的 `FEEDBACK` 图片（JPG 或 PNG，每张不超过 10 MB）。每个账号每小时最多 10 次。成功返回 201 和反馈记录。 |
 | GET `/me/feedback`、`/me/feedback/:id` | 仅本人可查。列表按新到旧分页，可按 `status=OPEN` 或 `RESOLVED` 筛选。详情含有效的 `asset_ids`，已回复时提供 `resolution` 和 `decided_at`。图片通过 `/assets/:id/content` 读取。 |
 | POST `/appeals` / GET `/me/appeals` | `object_type=RECRUITMENT\|VERIFICATION\|PHONE_CHANGE, object_id, message`；查看本人申诉 |
-| POST `/auth/account-appeals`、`/auth/account-appeals/:id/status` | 禁用账号用 `appeal` 用途的邮箱或手机号证明提交和查看自己的申诉；创建时须传 `message`，每次请求消费一份证明 |
+| POST `/auth/account-appeals`、`/auth/account-appeals/:id/status` | 禁用账号用 `appeal` 用途的邮箱证明（`email, challenge_id, code`）提交和查看自己的申诉；创建时须传 `message`，每次请求消费一份证明 |
 | POST `/events/batch` | `events` 最多 20 条，每条为 `id`（UUID）、`type`、`reference_id`、`channel?`。支持 discovery_view、recruitment_view、notification_opened、contact_opened、contact_copied、subscription_view、subscription_saved、editor_published、editor_cancelled。后两种需要 elapsed_seconds |
 
 加入、审批、转让等写操作支持 `Idempotency-Key`。相同操作、对象、用户和键若对应不同请求体会返回 409。响应超时后以原请求体和原键重试，也可先查我的申请或成员状态。

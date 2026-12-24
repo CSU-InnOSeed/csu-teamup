@@ -1,3 +1,12 @@
+import type { NavigateFunction } from 'react-router'
+
+export function navigateBack(navigate: NavigateFunction, fallback: string) {
+  // React Router 的 idx 从本站入口计数，history.length 还包含站外记录和前进记录。
+  const index = window.history.state?.idx
+  if (Number.isInteger(index) && index > 0) void navigate(-1)
+  else void navigate(fallback, { replace: true })
+}
+
 export function loginPath(path: string) {
   return '/login?return_to=' + encodeURIComponent(path)
 }

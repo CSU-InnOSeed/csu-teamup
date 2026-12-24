@@ -30,7 +30,6 @@ type Service struct {
 type accountService interface {
 	LockUserStatus(tx *gorm.DB, id shared.ID) (string, error)
 	RequireActive(tx *gorm.DB, id shared.ID) error
-	ConsumeSMS(ctx context.Context, user shared.ID, p accountdomain.Proof, purpose string) (string, error)
 	ConsumeEmail(ctx context.Context, user shared.ID, p accountdomain.EmailProof, purpose string) (string, error)
 }
 

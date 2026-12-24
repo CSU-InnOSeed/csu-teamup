@@ -11,7 +11,7 @@ export default function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'lumate-e2e-'))
   const binary = join(dir, process.platform === 'win32' ? 'teamup.test.exe' : 'teamup.test')
   execFileSync('go', ['test', '-c', '-o', binary, './internal/bootstrap'], {
-    cwd: process.env.TEAMUP_BACKEND_DIR || '../csu-teamup',
+    cwd: process.env.TEAMUP_BACKEND_DIR || '..',
     windowsHide: true,
     stdio: 'inherit',
   })

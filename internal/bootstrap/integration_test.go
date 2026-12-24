@@ -163,7 +163,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	modules := bootstrap.Assemble(bootstrap.Dependencies{DB: db, Redis: kv, Node: node, Secret: bytes.Repeat([]byte{1}, 32), DataKey: bytes.Repeat([]byte{2}, 32),
 		SMS:  accountstore.SMS{URL: providers.URL + "/send", Token: "integration-only", Client: providers.Client()},
 		Mail: recordedMail{mu: &mu, proofs: proofs, notices: &deliveries, reviewRecipients: &reviewRecipients}, Website: "https://example.org",
-		VerificationReviewers: append(reviewers, "A@example.org"),
+		AdminWebsite: "https://ops.example.org/", VerificationReviewers: append(reviewers, "A@example.org"),
 		Objects: assetstore.S3{Endpoint: endpoint, Bucket: "private", Region: "us-east-1", PathStyle: true,
 			Credentials: aws.Credentials{AccessKeyID: "test", SecretAccessKey: "test"}, Client: providers.Client()}})
 	gin.SetMode(gin.TestMode)
@@ -243,16 +243,11 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	otherSchool := object(hit("POST", admin+"/schools", ops, "", map[string]any{"name": "外地学校", "enabled": true}), 201)["id"].(string)
 	otherCampus := object(hit("POST", admin+"/campuses", ops, "", map[string]any{"name": "外地校区", "school_id": otherSchool, "city_id": otherCity, "enabled": true}), 201)["id"].(string)
 
-	check(hit("POST", student+"/auth/sms-challenges", "", "", map[string]any{"phone": "13800000099", "purpose": "appeal"}), 503)
-	mu.Lock()
-	var failedID, failedCode string
-	for id, code := range proofs {
-		failedID, failedCode = id, code
-	}
-	mu.Unlock()
-	check(hit("POST", student+"/auth/account-appeals", "", "", map[string]any{
-		"phone": "13800000099", "challenge_id": failedID, "code": failedCode, "message": "账号被误禁用，请协助恢复使用",
-	}), 422)
+	check(hit("POST", student+"/auth/sms-challenges", "", "", map[string]any{"phone": "13800000099", "purpose": "appeal"}), 422)
+	phoneProof := map[string]any{"phone": "13800000099", "challenge_id": "test", "code": "123456"}
+	check(hit("POST", student+"/auth/account-appeals/1/status", "", "", phoneProof), 422)
+	phoneProof["message"] = "账号被误禁用，请协助恢复使用"
+	check(hit("POST", student+"/auth/account-appeals", "", "", phoneProof), 422)
 	// Code-only login was replaced by username/email plus password.
 	check(hit("POST", student+"/auth/sms-login", "", "", map[string]any{}), 404)
 	check(hit("POST", student+"/auth/email-login", "", "", map[string]any{}), 404)
@@ -489,7 +484,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 		}
 		for _, notice := range deliveries[len(deliveries)-len(reviewers):] {
 			redacted := strings.ReplaceAll(notice, verification["id"].(string), "")
-			if !strings.Contains(notice, "https://example.org/admin/verification-requests/"+verification["id"].(string)) ||
+			if !strings.Contains(notice, "https://ops.example.org/admin/verification-requests/"+verification["id"].(string)) ||
 				strings.Contains(redacted, studentNo) || strings.Contains(notice, "测试同学") || strings.Contains(notice, "@") {
 				t.Fatal("unexpected verification mail content")
 			}

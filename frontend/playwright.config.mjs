@@ -2,6 +2,9 @@ import { defineConfig } from '@playwright/test'
 
 const port = Number(process.env.TEAMUP_E2E_PORT || 25931)
 const baseURL = 'http://127.0.0.1:' + port
+const adminDir = process.env.TEAMUP_ADMIN_DIR
+const adminPort = Number(process.env.TEAMUP_E2E_ADMIN_PORT || 25932)
+const adminSite = 'http://127.0.0.1:' + adminPort
 const api = '127.0.0.1:' + Number(process.env.TEAMUP_E2E_API_PORT || 28910)
 process.env.TEAMUP_E2E_API = api
 process.env.TEAMUP_E2E_SITE = baseURL
@@ -22,11 +25,17 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
-  webServer: {
-    command: 'npm run preview -- --host 127.0.0.1 --port ' + port + ' --strictPort',
-    url: baseURL,
-    timeout: 60000,
-    env: { TEAMUP_BACKEND: 'http://' + api },
-    reuseExistingServer: false,
-  },
+  webServer: [
+    {
+      command: 'npm run preview -- --config tests/e2e/preview.mjs --host 127.0.0.1 --port ' + port + ' --strictPort',
+      url: baseURL,
+      env: { TEAMUP_BACKEND: 'http://' + api, TEAMUP_ADMIN_SITE: adminDir ? adminSite : '' },
+    },
+    ...(adminDir ? [{
+      cwd: adminDir,
+      command: 'npm run preview -- --host 127.0.0.1 --port ' + adminPort + ' --strictPort',
+      url: adminSite + '/admin/',
+      env: { TEAMUP_BACKEND: 'http://' + api },
+    }] : []),
+  ],
 })

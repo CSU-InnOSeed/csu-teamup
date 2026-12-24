@@ -286,8 +286,7 @@ dialog > .panel {
   margin-bottom: 10px;
 }
 .join-actions:empty { display: none; }
-.app-shell .photo-grid .upload-preview,
-.admin-main .photo-grid .upload-preview {
+.app-shell .photo-grid .upload-preview {
   aspect-ratio: auto;
   padding: 0;
   border: 0;

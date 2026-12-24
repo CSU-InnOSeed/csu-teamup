@@ -121,7 +121,7 @@
 
 发现页的校区和城市筛选已经使用字典 ID，可直接按同样的语义保存。订阅保留确定的范围，不能把过期认证降级成不限地域。候补名额以第 09 项的可分配席位数为准。收藏状态和关注条件只属于本人，注销时清理。
 
-现有实现见 [discover/Discover.tsx](../../src/features/discover/Discover.tsx) · [discover/DiscoverFeed.tsx](../../src/features/discover/DiscoverFeed.tsx) · [recruitment/TeamCard.tsx](../../src/features/recruitment/TeamCard.tsx) · [application/recruitments.go](../../../csu-teamup/internal/modules/recruitment/application/recruitments.go)。
+现有实现见 [discover/Discover.tsx](../../src/features/discover/Discover.tsx) · [discover/DiscoverFeed.tsx](../../src/features/discover/DiscoverFeed.tsx) · [recruitment/TeamCard.tsx](../../src/features/recruitment/TeamCard.tsx) · [application/recruitments.go](../../../internal/modules/recruitment/application/recruitments.go)。
 
 关联需求见 [02 申请进度与队长审批](prd-02-applications.md) · [04 邮件提醒与通知偏好](prd-04-email-notifications.md) · [09 候补与空位确认](prd-09-waitlist.md)。
 

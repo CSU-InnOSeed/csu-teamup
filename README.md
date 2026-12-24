@@ -1,6 +1,6 @@
-# 麓伴 · 校园组队平台后端
+# 麓伴 · 校园组队平台
 
-后端以一个 Go 进程部署，业务模块位于 `internal/modules`。
+本仓库维护 Go 服务和 [学生端](frontend/README.md)。自 v3.0.0 起，[运营后台](https://github.com/CSU-InnOSeed/csu-teamup-frontend) 独立构建。学生 API `/api/v1/` 与管理 API `/admin/api/v1/` 继续由同一个 Go 进程提供，业务模块位于 `internal/modules`。首次切换请阅读[双站部署和回退](docs/operations.md)。
 
 | 模块 | 业务范围 |
 | --- | --- |
@@ -18,7 +18,7 @@
 
 ## 组队功能
 
-本轮覆盖账号管理、邮件偏好、私聊治理、申请审批、分享回访、模板复用、组队名片与邀约、候补、收藏订阅、日程与出席。数据库迁移至第 14 版。功能顺序、配套前端和验证说明见[版本记录](docs/iteration-2026-12.md)，变更前请阅读[运行与恢复](docs/operations.md)。
+本轮覆盖账号管理、邮件偏好、私聊治理、申请审批、分享回访、模板复用、组队名片与邀约、候补、收藏订阅、日程与出席。当前数据库迁移至第 24 版。早期功能顺序和验证说明见[版本记录](docs/iteration-2026-12.md)，变更前请阅读[运行与恢复](docs/operations.md)。
 
 ## 私聊
 
@@ -76,7 +76,7 @@ POST /send
 Authorization: Bearer <sms.token>
 Content-Type: application/json
 
-{"phone":"+8613800000000","purpose":"login","challenge_id":"<challenge>","code":"123456"}
+{"phone":"+8613800000000","purpose":"deletion","challenge_id":"<challenge>","code":"123456"}
 ```
 
 **存储**使用私有 S3 桶，服务以 AWS SigV4 签名执行对象的 PUT、GET、DELETE。MinIO 可以用 Docker 单独部署并创建私有桶，配置 path-style 寻址；云 S3 可改为虚拟主机寻址，临时凭据可附带 `s3.session_token`。用于本服务的凭据仅需访问该桶的 `teamup/assets/` 前缀。浏览器使用服务的文件读取接口，证件审核预览会加审核人和时间水印。
@@ -87,7 +87,7 @@ Content-Type: application/json
 
 系统管理员可在「运营配置 → 校园认证审核邮件」即时切换提醒，独立于下方表单保存。数据库迁移 24 初始化为开启。关闭后不再为新申请创建审核邮件，待发送及待重试任务会跳过，已开始投递的邮件可能仍会送达。再次开启只处理新申请。验证码、申请人审核结果和其他通知不受影响。
 
-在后端运行配置的顶层设置 `verification_reviewers`，例如 `verification_reviewers: [reviewer@example.org]`。省略或设为 `[]` 时关闭。真实地址只写入部署配置。确认 `mail.mode` 为 `smtp`，且 `website` 的 `/admin/verification-requests/:id` 能进入管理端。配置在启动时读取，旧版程序不识别该字段，回退旧版时需同时恢复配置。
+在后端运行配置的顶层设置 `verification_reviewers`，例如 `verification_reviewers: [reviewer@example.org]`。省略或设为 `[]` 时关闭。真实地址只写入部署配置。确认 `mail.mode` 为 `smtp`。双域名部署将 `admin_website` 设为管理站根地址，例如 `https://ops.example.org`，不要附加 `/admin`。审核链接会自动拼接 `/admin/verification-requests/:id`。省略该项时沿用 `website`。普通通知和日历仍使用学生站。配置在启动时读取，回退到不识别新字段的程序时需同时恢复配置。
 
 每份成功提交的新申请按收件地址分别入队，地址大小写不影响去重。每分钟运行的邮件任务负责投递，临时失败沿用队列重试规则。收件人被移除后，尚未发送的任务会跳过。提醒包含申请编号、北京时间及审核链接，无证件和申请人资料。收件人仍需相应后台权限。可按 `mail_tasks.kind = 'VERIFICATION_REVIEW'` 查看投递状态。
 

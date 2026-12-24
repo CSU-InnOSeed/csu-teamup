@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { useNavigate } from 'react-router'
+import { navigateBack } from '../navigation'
 import { Icon } from './Icon'
 
 export function Header({
@@ -15,17 +16,14 @@ export function Header({
   right?: ReactNode
   subtitle?: ReactNode
 }) {
+  const navigate = useNavigate()
+  const handleBack = onBack ?? (back ? () => navigateBack(navigate, back) : undefined)
   return (
     <header className="page-header">
       <div className="heading">
         <div className="title-group">
-          {back && (
-            <Link className="icon-button" to={back} aria-label="返回">
-              <Icon name="back" />
-            </Link>
-          )}
-          {onBack && (
-            <button type="button" className="icon-button" onClick={onBack} aria-label="返回">
+          {handleBack && (
+            <button type="button" className="icon-button" onClick={handleBack} aria-label="返回">
               <Icon name="back" />
             </button>
           )}

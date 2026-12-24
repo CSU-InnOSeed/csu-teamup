@@ -19,6 +19,7 @@ type Service struct {
 	Cipher                security.Cipher
 	Mailer                Mailer
 	Website               string
+	AdminWebsite          string
 	VerificationReviewers []string
 	Eligible              func(*gorm.DB, domain.MailTask, time.Time) (bool, error)
 }

@@ -136,7 +136,7 @@
 
 私聊有本地缓存、发件箱与实时同步，限制应在建立会话和新增消息时生效。现有工单按用户与对象归并，需明确区分会话及被举报方。当前注销会清理涉及该学生的会话，证据副本用途、最短留存与清理均需随本模块一起验收。
 
-现有实现见 [chat/ChatPage.tsx](../../src/features/chat/ChatPage.tsx) · [chat/outbox.ts](../../src/features/chat/outbox.ts) · [admin/ReportReview.tsx](../../src/features/admin/ReportReview.tsx) · [application/messages.go](../../../csu-teamup/internal/modules/chat/application/messages.go) · [application/privacy.go](../../../csu-teamup/internal/modules/chat/application/privacy.go) · [application/reports.go](../../../csu-teamup/internal/modules/governance/application/reports.go)。
+现有实现见 [chat/ChatPage.tsx](../../src/features/chat/ChatPage.tsx) · [chat/outbox.ts](../../src/features/chat/outbox.ts) · [admin/ReportReview.tsx](https://github.com/CSU-InnOSeed/csu-teamup-frontend/blob/v1.0.0/src/features/admin/ReportReview.tsx) · [application/messages.go](../../../internal/modules/chat/application/messages.go) · [application/privacy.go](../../../internal/modules/chat/application/privacy.go) · [application/reports.go](../../../internal/modules/governance/application/reports.go)。
 
 关联需求见 [02 申请进度与队长审批](prd-02-applications.md) · [04 邮件提醒与通知偏好](prd-04-email-notifications.md) · [06 组队名片与定向邀请](prd-06-member-invitations.md) · [09 候补与空位确认](prd-09-waitlist.md)。
 
