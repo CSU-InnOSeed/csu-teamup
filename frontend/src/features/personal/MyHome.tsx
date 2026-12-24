@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { useCampusLabel, useResource, useSession } from '../../shared/hooks'
-import { statusNames, type Application, type Draft, type Me } from '../../shared/model'
+import { statusNames, verificationStatusNames, type Application, type Draft, type Me } from '../../shared/model'
 import { loginPath } from '../../shared/navigation'
 import { Empty, Failure, Skeleton } from '../../shared/ui/Feedback'
 import { Icon } from '../../shared/ui/Icon'
@@ -16,7 +16,8 @@ export function MyHome({ me, error, reload }: { me?: Me; error?: Error; reload: 
   const drafts = useResource<Draft[]>(session ? '/me/drafts' : null)
   const applications = useResource<Application[]>(session ? '/me/applications?status=PENDING&limit=50' : null)
   const status = me?.verification.status
-  const badge = status === 'PENDING' ? '审核中' : statusNames[status || 'UNVERIFIED'] || '校园认证'
+  const badge =
+    verificationStatusNames[status || ''] || statusNames[status || 'UNVERIFIED'] || '校园认证'
   const entries = [
     ['owned', '我发起的', me?.owned_count],
     ['joined', '我参与的', me?.joined_count],

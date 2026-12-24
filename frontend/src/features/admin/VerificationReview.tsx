@@ -3,7 +3,7 @@ import { type FormEvent, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { admin } from '../../shared/api'
 import { useAction, useResource } from '../../shared/hooks'
-import { statusNames } from '../../shared/model'
+import { verificationStatusNames } from '../../shared/model'
 import { Failure, Skeleton } from '../../shared/ui/Feedback'
 import { Field } from '../../shared/ui/Field'
 import { Section } from '../../shared/ui/Layout'
@@ -71,7 +71,9 @@ export function VerificationReview() {
         <Section className="stack">
           <div className="spread">
             <h2>申请单 {data.verification.id}</h2>
-            <span className="badge">{statusNames[data.verification.status] || data.verification.status}</span>
+            <span className="badge">
+              {verificationStatusNames[data.verification.status] || data.verification.status}
+            </span>
           </div>
           <p>申请人昵称：{data.applicant_nickname || '—'}</p>
           <p>

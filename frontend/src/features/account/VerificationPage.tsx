@@ -4,7 +4,7 @@ import { type FormEvent, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { query, student } from '../../shared/api'
 import { useAction, useResource } from '../../shared/hooks'
-import { statusNames, type Verification } from '../../shared/model'
+import { statusNames, verificationStatusNames, type Verification } from '../../shared/model'
 import { safePath } from '../../shared/navigation'
 import { Failure, Skeleton } from '../../shared/ui/Feedback'
 import { Field } from '../../shared/ui/Field'
@@ -44,7 +44,9 @@ export function VerificationPage({ reloadMe }: { reloadMe: () => void }) {
             title={
               verification.data.status === 'PENDING'
                 ? '校园身份审核中'
-                : statusNames[verification.data.status] || '校园认证'
+                : verificationStatusNames[verification.data.status] ||
+                  statusNames[verification.data.status] ||
+                  '校园认证'
             }
           >
             {help.data?.review_hours && <p>审核时段 {help.data.review_hours}</p>}
@@ -92,7 +94,7 @@ export function VerificationPage({ reloadMe }: { reloadMe: () => void }) {
           <Section title="认证记录">
             {verification.data.requests.map((item) => (
               <div className="menu-row" key={item.id}>
-                <span>{statusNames[item.status] || item.status}</span>
+                <span>{verificationStatusNames[item.status] || statusNames[item.status] || item.status}</span>
                 <small>
                   <When date={item.created_at} />
                 </small>
