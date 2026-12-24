@@ -6,6 +6,59 @@ import { Field } from '../../shared/ui/Field'
 import { Section } from '../../shared/ui/Layout'
 import { AdminTitle } from './components'
 
+type ReviewMail = { enabled: boolean; recipient_count: number; version: number }
+const reviewMailPath = '/policy/verification-mail'
+
+function ReviewMailSwitch() {
+  const state = useResource<ReviewMail>(reviewMailPath, admin, 60000)
+  const [saved, setSaved] = useState<ReviewMail>()
+  const action = useAction()
+  const data = saved && state.data && saved.version > state.data.version ? saved : state.data
+  const conflict = action.error instanceof ApiError && action.error.status === 409
+
+  return (
+    <Section className="review-mail">
+      {state.loading && <Skeleton />}
+      <Failure error={state.error} retry={state.reload} />
+      {data && (
+        <>
+          <div className="review-mail-row">
+            <h2 id="review-mail-label">校园认证审核邮件</h2>
+            <button
+              type="button"
+              role="switch"
+              aria-labelledby="review-mail-label"
+              aria-describedby="review-mail-help"
+              aria-checked={data.enabled}
+              disabled={action.busy || !!state.error}
+              onClick={() => void action.run(async () => {
+                try {
+                  setSaved(await admin.getJson<ReviewMail>(reviewMailPath, {
+                    method: 'PUT',
+                    body: { enabled: !data.enabled, version: data.version },
+                  }))
+                } finally {
+                  state.reload()
+                }
+              })}
+            >
+              <span role="status">{action.busy ? '保存中…' : data.enabled ? '已开启' : '已关闭'}</span>
+              <span className="review-mail-track" aria-hidden="true" />
+            </button>
+          </div>
+          <p className="muted" id="review-mail-help">
+            {data.recipient_count
+              ? `新申请提交后，分别提醒 ${data.recipient_count} 个审核邮箱。`
+              : '尚未配置审核邮箱，开启后也无法发送。'}
+            开关即时保存。关闭后取消待发提醒，重新开启不补发。验证码和审核结果邮件不受影响。
+          </p>
+          {conflict ? <p role="alert">其他管理员已修改开关，请核对最新状态后再操作。</p> : <Failure error={action.error} />}
+        </>
+      )}
+    </Section>
+  )
+}
+
 type PolicyData = {
   version: number
   verification_months: number
@@ -22,6 +75,7 @@ export function Policy() {
   return (
     <>
       <AdminTitle title="运营配置" />
+      <ReviewMailSwitch />
       <Failure error={state.error} retry={state.reload} />
       {state.loading && <Skeleton />}
       {data && (

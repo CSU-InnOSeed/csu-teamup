@@ -237,6 +237,7 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | GET `/audit`、`/audit/mine` | 全局审计需 `SYSTEM`，其他管理员可查本人记录 |
 | GET `/jobs/assets`、POST `/jobs/assets/:id/retry` | `SYSTEM`，失败的对象清理及手动重试 |
 | GET/PUT `/policy` | `SYSTEM`，提交完整设置和当前 `version`，认证期限、超时和容量的改动只用于新记录 |
+| GET/PUT `/policy/verification-mail` | 需 `rbac:manage`。返回 `enabled`、去重后的 `recipient_count` 和独立的 `version`。PUT 仅提交布尔值 `enabled` 和当前 `version`，过期返回 409。暂停会跳过排队及待重试的管理员审核邮件，恢复后不补发。 |
 | GET/POST `/admins`、PATCH `/admins/:id` | `SYSTEM`，查询、创建或停用管理员；创建传 `username, password`，状态修改传 `enabled` |
 | GET `/admins/:id/roles`、PUT/DELETE `/admins/:id/roles/:role` | `SYSTEM`，查看权限定义、授予或撤销角色 |
 

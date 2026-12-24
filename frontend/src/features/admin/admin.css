@@ -153,6 +153,40 @@ td .button {
 .admin-main .form-grid > .button {
   justify-self: start;
 }
+.review-mail-row,
+.review-mail-row button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.review-mail-row h2 { margin: 0; font-size: 1rem; }
+.review-mail-row button {
+  background: transparent;
+  padding: 0;
+  min-height: 44px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.review-mail-row button[aria-checked=true] { color: var(--blue-dark); }
+.review-mail-track {
+  width: 44px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 20px;
+  background: var(--muted);
+}
+.review-mail-track::before {
+  content: '';
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+[aria-checked=true] .review-mail-track { background: var(--blue); }
+[aria-checked=true] .review-mail-track::before { transform: translateX(20px); }
+.review-mail p { margin: 4px 0 0; line-height: 1.6; }
 @media (max-width: 760px) {
   .admin-shell {
     display: block;

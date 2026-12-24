@@ -85,6 +85,13 @@ func (p Preferences) Next(kind string, t time.Time) time.Time {
 	return end.UTC()
 }
 
+type ReviewMailSetting struct {
+	ID             int  `gorm:"primaryKey;autoIncrement:false" json:"-"`
+	Enabled        bool `gorm:"not null" json:"enabled"`
+	Version        int  `gorm:"not null" json:"version"`
+	RecipientCount int  `gorm:"-" json:"recipient_count"`
+}
+
 type MailTask struct {
 	ID            shared.ID `gorm:"primaryKey;autoIncrement:false"`
 	UserID        shared.ID `gorm:"index"`

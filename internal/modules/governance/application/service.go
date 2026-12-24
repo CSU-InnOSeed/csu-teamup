@@ -7,6 +7,7 @@ import (
 	accountdomain "csu-teamup/internal/modules/account/domain"
 	assetdomain "csu-teamup/internal/modules/asset/domain"
 	campusdomain "csu-teamup/internal/modules/campus/domain"
+	notificationdomain "csu-teamup/internal/modules/notification/domain"
 	recruitmentdomain "csu-teamup/internal/modules/recruitment/domain"
 	"csu-teamup/internal/platform/security"
 	"csu-teamup/internal/shared"
@@ -42,6 +43,8 @@ type campusService interface {
 }
 
 type notificationService interface {
+	ReviewMail(tx *gorm.DB) (notificationdomain.ReviewMailSetting, error)
+	SetReviewMail(tx *gorm.DB, enabled bool, version int) (notificationdomain.ReviewMailSetting, error)
 	Notify(tx *gorm.DB, user shared.ID, kind string, ref, recruit shared.ID) error
 }
 
