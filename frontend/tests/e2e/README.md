@@ -34,7 +34,16 @@ npm run test:e2e:ci
 
 `test:e2e:ci` 先按文件独立运行各模块和跨模块周报，再将整组测试连续执行两次。测试运行时使用同一个预览端口，单进程串行，失败即返回非零退出码，未配置自动重试。`npm run test:e2e` 只跑一次全量。可设置 `TEAMUP_E2E_SCREENS` 将关键步骤截图保存到独立目录，用于核对桌面和手机视口，建议与失败跟踪目录分开。测试数据为本地生成的虚拟账号和队伍。
 
-跨仓库验收工作流由管理端仓库维护。
+跨仓库验收工作流由[管理端仓库](https://github.com/CSU-InnOSeed/csu-teamup-frontend/actions/workflows/teamup-regression.yml)维护。选择管理端分支或标签并填写本仓库 40 位提交号 `backend_sha`。常规测试用同源 `/admin/` 透传独立后台。
+
+配对工作流还会验证两个独立端口上的旧审核链接、登录、刷新和返回学生站。本地复现时，先用 `VITE_STUDENT_URL=http://127.0.0.1:25931` 构建后台，再用 `VITE_ADMIN_URL=http://127.0.0.1:25932` 构建学生端。设置好上面的临时数据库和管理端路径后，执行以下命令。自定义端口时需同步调整两个构建地址。
+
+```powershell
+$env:TEAMUP_E2E_SPLIT = '1'
+npm run test:e2e -- admin-review
+```
+
+双站用例只为旧链接返回学生站入口 HTML，随后使用真实的两个预览站与隔离 Go API。上线前仍需单独核验生产反向代理和邮件投递。
 
 ## 用例索引
 
@@ -55,6 +64,8 @@ npm run test:e2e -- a1-changes a2-informed a3-location b1-discovery b2-search b2
 | [B4](b4-contact.spec.mjs) | 发布默认值、仅站内、旧二维码、转让、私聊与跨设备更新 |
 | [B5](b5-roles.spec.mjs) | 角色缺口、审批和候补竞争、调剂同意、角色变更、注销和历史数据清理 |
 | [01-accounts](01-accounts.spec.mjs) | 从原队找回、双设备、改密、过期验证码 |
+| [导航](navigation.spec.mjs) | 从帮助页进入登录再返回，保留原地址和历史记录 |
+| [后台审核](admin-review.spec.mjs) | 审核邮件开关、操作权限、并发版本冲突和认证全部状态筛选 |
 | [04-mail](04-mail.spec.mjs) | 订阅、合并、撤回、临时故障、换绑、免打扰与私聊未读 |
 | [05-chat](05-chat.spec.mjs) | 静音、选择证据、权限、结案清理、双向拉黑、联网后权限复核、离线发件箱与部分失败 |
 | [02-applications](02-applications.spec.mjs) | 保留与催办、审批竞争、移交后的私聊和申请隔离 |
