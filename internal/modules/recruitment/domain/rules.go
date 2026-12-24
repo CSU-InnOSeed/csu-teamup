@@ -26,10 +26,10 @@ func (f *RecruitmentFields) Validate(category string, published, previousDeadlin
 	f.Title = strings.TrimSpace(f.Title)
 	f.Description = strings.TrimSpace(f.Description)
 	f.Location = strings.TrimSpace(f.Location)
-	if !shared.ValidLength(f.Title, 4, 40) || !shared.ValidLength(f.Description, 10, 2000) || !shared.ValidLength(f.Requirements, 0, 500) ||
+	if !shared.ValidLength(f.Title, 1, 40) || !shared.ValidLength(f.Description, 1, 2000) || !shared.ValidLength(f.Requirements, 0, 500) ||
 		!shared.OneOf(f.Visibility, "SCHOOL", "CITY", "PUBLIC") || !shared.OneOf(f.FeeType, "FREE", "AA", "OTHER") ||
 		!shared.ValidLength(strings.TrimSpace(f.FeeNote), 0, 200) || (f.FeeType != "FREE" && strings.TrimSpace(f.FeeNote) == "") ||
-		!shared.OneOf(f.LocationType, "ONLINE", "OFFLINE") || !shared.ValidLength(f.Location, 2, 100) ||
+		!shared.OneOf(f.LocationType, "ONLINE", "OFFLINE") || !shared.ValidLength(f.Location, 1, 100) ||
 		f.ExternalCount < 0 || f.Capacity < 2 || f.Capacity > 100 || f.Capacity < confirmed+f.ExternalCount ||
 		len(f.Tags) > 5 {
 		return shared.ErrInvalid
@@ -70,7 +70,7 @@ func (f *RecruitmentFields) Validate(category string, published, previousDeadlin
 			return shared.ErrInvalid
 		}
 	case "FLEXIBLE":
-		if !shared.ValidLength(strings.TrimSpace(f.TimeNote), 10, 100) || f.StartAt != nil || f.EndAt != nil {
+		if !shared.ValidLength(strings.TrimSpace(f.TimeNote), 1, 100) || f.StartAt != nil || f.EndAt != nil {
 			return shared.ErrInvalid
 		}
 	default:

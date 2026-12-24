@@ -18,16 +18,17 @@ import (
 )
 
 type Dependencies struct {
-	DB          *gorm.DB
-	Node        *snowflake.Node
-	Redis       account.KV
-	SMS         account.Sender
-	Mail        account.Sender
-	Objects     asset.Objects
-	Secret      []byte
-	DataKey     []byte
-	SingleLogin bool
-	Website     string
+	DB                    *gorm.DB
+	Node                  *snowflake.Node
+	Redis                 account.KV
+	SMS                   account.Sender
+	Mail                  account.Sender
+	Objects               asset.Objects
+	Secret                []byte
+	DataKey               []byte
+	SingleLogin           bool
+	Website               string
+	VerificationReviewers []string
 }
 
 type Modules struct {
@@ -51,6 +52,7 @@ func Assemble(d Dependencies) Modules {
 	accounts := &account.Service{Bindings: bindings, DB: d.DB, ID: nextID, Cipher: cipher, Redis: d.Redis, SMS: d.SMS, Mail: d.Mail, Secret: d.Secret, SingleLogin: d.SingleLogin}
 	mailer, _ := d.Mail.(notification.Mailer)
 	notifications := &notification.Service{DB: d.DB, ID: nextID, Cipher: cipher, Website: d.Website, Mailer: mailer}
+	notifications.VerificationReviewers = d.VerificationReviewers
 	assets := &asset.Service{DB: d.DB, ID: nextID, Objects: d.Objects}
 	campuses := &campus.Service{Bindings: bindings, DB: d.DB, ID: nextID, Cipher: cipher, Limiter: limiter, Redis: d.Redis, Account: accounts, Notification: notifications}
 	govern := &governance.Service{Bindings: bindings, DB: d.DB, ID: nextID, Limiter: limiter, Account: accounts, Asset: assets, Campus: campuses, Notification: notifications}

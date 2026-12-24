@@ -14,10 +14,11 @@ type Mailer interface {
 }
 
 type Service struct {
-	DB       *gorm.DB
-	ID       func() shared.ID
-	Cipher   security.Cipher
-	Mailer   Mailer
-	Website  string
-	Eligible func(*gorm.DB, domain.MailTask, time.Time) (bool, error)
+	DB                    *gorm.DB
+	ID                    func() shared.ID
+	Cipher                security.Cipher
+	Mailer                Mailer
+	Website               string
+	VerificationReviewers []string
+	Eligible              func(*gorm.DB, domain.MailTask, time.Time) (bool, error)
 }

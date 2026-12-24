@@ -1,0 +1,15 @@
+export const nav = [
+  ['', '工作概览'],
+  ['verification-requests', '校园认证'],
+  ['recruitments', '招募管理'],
+  ['users', '用户管理'],
+  ['reports', '举报工单'],
+  ['feedback', '用户反馈'],
+  ['appeals', '申诉处理'],
+  ['dictionary', '学校与分类'],
+  ['school-suggestions', '补录申请'],
+  ['audit', '审计记录'],
+  ['policy', '运营配置'],
+  ['admins', '管理员'],
+  ['jobs', '清理任务'],
+]

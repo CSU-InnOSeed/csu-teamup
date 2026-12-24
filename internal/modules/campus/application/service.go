@@ -38,6 +38,7 @@ type governanceService interface {
 }
 
 type notificationService interface {
+	EnqueueVerificationReview(tx *gorm.DB, id shared.ID) error
 	Notify(tx *gorm.DB, user shared.ID, kind string, ref, recruit shared.ID) error
 }
 

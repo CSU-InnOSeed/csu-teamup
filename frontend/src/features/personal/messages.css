@@ -1,0 +1,124 @@
+.app-shell .segments.message-tabs,
+.app-shell .segments.message-filters {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+}
+.app-shell .segments.message-tabs {
+  border-bottom: 1px solid var(--line);
+}
+.message-tabs button {
+  position: relative;
+  font-size: 1.05rem;
+  padding-bottom: 12px;
+}
+.message-tabs button[aria-pressed='true'] {
+  color: var(--blue);
+  background: transparent;
+}
+.message-tabs button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 30px;
+  height: 3px;
+  background: currentColor;
+  border-radius: 4px;
+}
+.app-shell .segments.message-filters {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.app-shell .segments.message-filters button {
+  flex: 1 0 auto;
+  min-height: 36px;
+  padding: 6px clamp(6px, 1.8vw, 13px);
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: clamp(13px, 3.35vw, 14px);
+  color: var(--ink);
+  white-space: nowrap;
+  letter-spacing: 0;
+}
+.app-shell .segments.message-filters button[aria-pressed='true'] {
+  color: var(--surface);
+  background: var(--blue);
+  border-color: var(--blue);
+}
+@media (max-width: 379px) {
+  .app-shell .segments.message-filters button {
+    flex-basis: 29%;
+  }
+}
+
+.messages-page {
+  padding-top: 14px;
+}
+.message-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.message-toolbar .message-filters {
+  flex: 1;
+  min-width: 0;
+}
+.mark-all-read {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 40px;
+  min-width: 36px;
+  padding: 0;
+  color: var(--blue);
+  background: none;
+  font-size: 14px;
+}
+@media (max-width: 539px) {
+  .mark-all-read span {
+    display: none;
+  }
+  .app-shell .message-toolbar .segments.message-filters {
+    gap: 4px;
+  }
+  .app-shell .message-toolbar .segments.message-filters button {
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+}
+
+.app-shell .panel.invite-received {
+  --invite-ink: #216353;
+  background: linear-gradient(145deg, #e4f5ed, #f8fcfa 80%);
+  border-color: #c4e3d6;
+}
+.app-shell .panel.invite-sent {
+  --invite-ink: #385f93;
+  background: linear-gradient(145deg, #e7f0ff, #f8faff 80%);
+  border-color: #cddff5;
+}
+.invitation-state {
+  font-size: 14px;
+}
+.invitation-state strong,
+.invitation-state button,
+:is(.invite-sent, .invite-received) .notice-title h2 {
+  color: var(--invite-ink);
+}
+:is(.invite-sent, .invite-received) .unread-dot {
+  background: var(--invite-ink);
+}
+
+.app-shell .segments.message-filters button[data-value='received'] {
+ background:#e4f5ed; color:#216353; border-color:#bdded0;
+}
+.app-shell .segments.message-filters button[data-value='sent'] {
+ background:#e7f0ff; color:#385f93; border-color:#c5d8f2;
+}
+.app-shell .segments.message-filters button[data-value='received'][aria-pressed='true'] {background:#256953; color:white; border-color:#256953}
+.app-shell .segments.message-filters button[data-value='sent'][aria-pressed='true'] {background:#42689a; color:white; border-color:#42689a}

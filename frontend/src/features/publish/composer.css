@@ -1,0 +1,399 @@
+.composer {
+  --rule: 1px solid var(--line);
+  background: var(--surface);
+  padding-inline: 18px;
+  min-width: 0;
+  border-radius: 16px;
+}
+@media (max-width: 719px) {
+  .app-shell .editor-page:has(.composer) {
+    padding: 0 0 104px;
+    background: var(--surface);
+    min-height: 88dvh;
+    align-content: start;
+  }
+  .composer {
+    border-radius: 0;
+  }
+  .editor-page:has(.composer) > .banner {
+    margin: 12px 16px 0;
+  }
+}
+.composer-copy fieldset:not(#field-category) legend,
+.composer-media legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.composer-required {
+  color: var(--red);
+}
+#field-category legend {
+  padding-top: 14px;
+}
+.composer-copy fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.composer-categories,
+.schedule-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.composer-categories button,
+.schedule-tabs button,
+.composer-row,
+.composer-counter button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 0;
+  font: inherit;
+}
+.composer-categories button {
+  min-width: 44px;
+  height: 52px;
+  position: relative;
+  font-size: 16px;
+  font-weight: 450;
+}
+.composer-categories button[aria-pressed='true'] {
+  color: var(--blue);
+  font-weight: 620;
+  opacity: 1;
+}
+.composer-categories button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 3px;
+  width: 24px;
+  border-radius: 6px;
+  background: currentColor;
+}
+.composer .competition-types {
+  margin: 10px 0 4px;
+}
+.composer-copy .field {
+  gap: 6px;
+  padding-top: 10px;
+}
+.composer-copy .field-error,
+.composer-core .field-error {
+  display: block;
+  margin-block: 2px 6px;
+  line-height: 1.55;
+}
+.composer-copy :is(input, textarea):focus-visible,
+.composer-row:focus-visible {
+  outline-offset: 1px;
+}
+.app-shell .composer-copy :is(#field-title input, #field-description textarea) {
+  border: 0;
+  padding: 6px 0;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  line-height: 1.6;
+}
+.app-shell .composer-copy #field-title input {
+  font-weight: 600;
+  font-size: 18px;
+  border-bottom: var(--rule);
+  height: 44px;
+}
+.app-shell .composer-copy #field-description textarea {
+  resize: vertical;
+  min-height: 90px;
+}
+.composer-copy :is(input, textarea)::placeholder {
+  color: var(--muted);
+  font-weight: 400;
+}
+.composer-media {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+}
+.composer-media > small {
+  order: 1;
+  white-space: nowrap;
+}
+.composer-media .upload {
+  flex: 1;
+}
+.composer-media .upload-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.composer-media .upload-item {
+  width: min(25%, 70px);
+}
+.app-shell .composer-media .file-button {
+  width: auto;
+  aspect-ratio: auto;
+  min-height: 40px;
+  flex-direction: row;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  font-weight: 550;
+}
+.composer-core {
+  border-block: var(--rule);
+  padding: 4px 0;
+}
+.composer-core > div + div,
+.seek-core > label + label {
+  border-top: var(--rule);
+}
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 54px;
+  width: 100%;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+}
+.composer-row > svg:first-child {
+  color: var(--blue);
+}
+.composer-row > svg {
+  flex: none;
+}
+.composer-row > .composer-required {
+  margin-left: -5px;
+}
+.composer-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 400;
+  text-align: right;
+  font-size: 14px;
+}
+.composer-row > span[data-empty='true'],
+.composer-row > svg:last-child {
+  color: var(--muted);
+}
+.composer-counter {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.composer-counter button {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--blue);
+  font-size: 19px;
+}
+.app-shell .composer-counter input[type='number'] {
+  width: 44px;
+  padding: 0;
+  text-align: center;
+  appearance: textfield;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.composer-counter input::-webkit-inner-spin-button,
+.composer-counter input::-webkit-outer-spin-button {
+  appearance: none;
+}
+.composer-core small {
+  display: block;
+  padding-bottom: 10px;
+}
+.composer-group + .composer-group {
+  border-top: var(--rule);
+}
+.composer-group > summary {
+  position: relative;
+  cursor: pointer;
+  padding: 16px 30px 16px 0;
+  list-style: none;
+  font-size: 15px;
+  font-weight: 550;
+}
+.composer-group > summary::-webkit-details-marker {
+  display: none;
+}
+.composer-group > summary small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 5px;
+}
+.composer-group > summary svg {
+  position: absolute;
+  right: 0;
+  top: calc(50% - 10px);
+  color: var(--muted);
+}
+.composer-group[open] > summary svg {
+  transform: rotate(180deg);
+}
+.composer-group > .form-grid {
+  padding-bottom: 18px;
+}
+.composer-group .field {
+  margin: 0;
+}
+.composer-core .field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  margin: 0;
+  min-height: 54px;
+}
+.app-shell .composer-core .field input:not([type='checkbox']) {
+  text-align: right;
+  border: 0;
+  box-shadow: none;
+  background: none;
+  padding-inline: 0;
+}
+.composer-core .field-error {
+  grid-column: 1/-1;
+}
+.app-shell dialog.publish-sheet {
+  margin: auto auto 0;
+  width: min(100%, 560px);
+  max-width: 100%;
+  border-radius: 22px 22px 0 0;
+  overscroll-behavior: contain;
+}
+.publish-sheet > .panel {
+  padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  border: 0;
+}
+.publish-sheet .form-grid {
+  margin-top: 16px;
+}
+.schedule-tabs button {
+  flex: 1;
+  min-height: 42px;
+  background: var(--paper);
+  border-radius: 9px;
+  font-size: 14px;
+}
+.schedule-tabs button[aria-pressed='true'] {
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-weight: 650;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.publish-sheet[open]:not([data-closing]) {
+    animation: publish-up 0.2s ease-out;
+  }
+  @keyframes publish-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+}
+
+.publish-actions > .button {
+  white-space: nowrap;
+  padding-inline: 6px;
+}
+.app-shell .publish-actions .save-status {
+  display: block;
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  background: var(--blue-dark);
+  color: white;
+  border-radius: 16px;
+  pointer-events: none;
+  animation: save-fade 2s forwards;
+}
+@keyframes save-fade {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.app-shell dialog.draft-picker {
+  margin: 0 auto auto;
+  width: min(100%, 540px);
+  max-width: 100%;
+  border-radius: 0 0 20px 20px;
+  overflow: hidden;
+}
+.draft-picker > .panel {
+  border: none;
+  padding: 18px;
+  border-radius: 0;
+}
+.draft-list {
+  max-height: calc(80dvh - 88px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-top: 10px;
+}
+.draft-list button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+  color: var(--ink);
+}
+.draft-list button > span {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+.draft-list button > span > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.draft-list button > span > span {
+  font-size: 14px;
+  color: var(--muted);
+}
+.draft-list button:is([aria-current='true'], :hover) {
+  color: var(--blue);
+  background: var(--paper);
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.draft-picker[open]:not([data-closing]) {
+    animation: drafts-in 0.2s ease-out;
+  }
+  @keyframes drafts-in {
+    from {
+      transform: translateY(-100%);
+    }
+  }
+}

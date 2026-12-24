@@ -1,0 +1,257 @@
+@media (min-width: 900px) {
+  .app-shell {
+    --student-sidebar-width: 224px;
+    --student-gutter: clamp(26px, 3.4vw, 54px);
+    --student-wide: 1240px;
+    --student-content: 800px;
+    --student-publish-width: 1080px;
+    display: grid;
+    grid-template-columns: var(--student-sidebar-width) minmax(0, 1fr);
+    max-width: none;
+    box-shadow: none;
+  }
+
+  .student-navigation {
+    position: sticky;
+    z-index: 4;
+    top: 0;
+    display: block;
+    align-self: start;
+    height: 100dvh;
+    overflow-y: auto;
+    background: #fff;
+    border-right: 1px solid var(--line);
+  }
+
+  .student-navigation-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding: 30px 18px 20px;
+    min-height: 100%;
+  }
+
+  .student-brand {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    padding-inline: 12px;
+  }
+
+  .team-shortcuts,
+  .student-nav-foot {
+    display: grid;
+    gap: 4px;
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+  }
+  .team-shortcuts h2 {
+    font-size: .83rem;
+    color: var(--muted);
+    margin: 0 15px 8px;
+    font-weight: 500;
+  }
+  .student-nav-foot {
+    margin-top: auto;
+  }
+  .student-nav-foot .button {
+    margin-top: 8px;
+  }
+  .team-shortcuts a,
+  .student-nav-foot a:not(.button) {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding-inline: 15px;
+    min-height: 44px;
+    border-radius: 10px;
+    color: var(--muted);
+    font-size: .94rem;
+  }
+  .team-shortcuts a:is([aria-current], :hover),
+  .student-nav-foot a:not(.button):hover {
+    color: var(--blue-dark);
+    background: var(--blue-soft);
+  }
+  .student-publish.button {
+    display: inline-flex;
+  }
+
+  .student-navigation .bottom-nav {
+    position: static;
+    transform: none;
+    width: auto;
+    flex-direction: column;
+    gap: 4px;
+    border: 0;
+    padding: 0;
+  }
+
+  .student-navigation .bottom-nav a {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 9px;
+    min-height: 44px;
+    padding-inline: 15px;
+    font-size: 0.94rem;
+  }
+
+  .student-navigation .bottom-nav a:is([aria-current], :hover) {
+    color: var(--blue-dark);
+    background: var(--blue-soft);
+  }
+
+  .student-navigation .nav-icon {
+    display: flex;
+  }
+
+  .student-navigation .nav-count {
+    position: static;
+    align-self: center;
+    margin-inline-start: 4px;
+  }
+
+  .app-shell .page,
+  .app-shell .page-header {
+    max-width: var(--student-content);
+    margin-inline: auto;
+    padding-inline: var(--student-gutter);
+  }
+
+  .app-shell .page-header {
+    padding-block: 30px 20px;
+  }
+
+  .app-shell :has(> .login-page) > .page-header,
+  .app-shell .login-page {
+    max-width: 520px;
+  }
+
+  .app-shell .page {
+    padding-bottom: 40px;
+  }
+
+  .app-shell .stack {
+    align-content: start;
+  }
+
+  .app-shell .panel {
+    padding: 20px;
+  }
+
+  .app-shell .menu-panel {
+    padding-block: 4px;
+  }
+
+  .app-shell .discover-page :is(.page, .page-header, .discover-top),
+  .app-shell :has(> .recruitment-page) > .page-header,
+  .app-shell .recruitment-page {
+    max-width: var(--student-wide);
+  }
+
+  .discover-page .discover-top {
+    margin-inline: auto;
+    padding-inline: var(--student-gutter);
+  }
+  .discover-page .discover-publish,
+  .discover-page .mobile-brand {
+    display: none;
+  }
+  .desktop-title {
+    display: inline;
+  }
+  .discover-search-submit.button {
+    display: inline-flex;
+    flex: none;
+    min-height: 36px;
+  }
+
+  .discover-page :is(.discover-feed-results, .discover-feed-loading > .stack) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .discover-feed-results > :not(.team-card) {
+    grid-column: 1 / -1;
+  }
+
+  .discover-feed-results > .button {
+    justify-self: center;
+  }
+
+  .app-shell .discover-feed-results .team-card {
+    padding: 20px;
+  }
+  .app-shell .recruitment-sidebar {
+    position: sticky;
+    top: 24px;
+  }
+  .app-shell .recruitment-sidebar:has(.contacts-disclosure [aria-expanded="true"]) {
+    position: static;
+  }
+
+  .recruitment-page .recruitment-layout {
+    grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+    align-items: start;
+    gap: 20px;
+  }
+
+  .recruitment-sidebar .spread {
+    flex-wrap: wrap;
+  }
+
+  .app-shell :has(> .action-pad) > .page-header,
+  .app-shell .action-pad {
+    max-width: var(--student-publish-width);
+  }
+
+  .app-shell .publish-sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 16px;
+  }
+
+  .publish-sections > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .app-shell .action-pad {
+    padding-bottom: 92px;
+  }
+
+  .app-shell .bottom-actions {
+    left: calc((100% + var(--student-sidebar-width)) / 2);
+    width: min(calc(100% - var(--student-sidebar-width) - var(--student-gutter) * 2), calc(var(--student-publish-width) - var(--student-gutter) * 2));
+    justify-content: flex-end;
+    padding: 10px 16px;
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -6px 30px #263f6010;
+  }
+
+  .app-shell .bottom-actions > * {
+    flex: initial;
+  }
+
+  .app-shell dialog {
+    width: min(calc(100% - 48px), 540px);
+  }
+}
+
+@media (min-width: 1280px) {
+  .discover-page :is(.discover-feed-results, .discover-feed-loading > .stack) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
