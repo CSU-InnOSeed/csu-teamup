@@ -1,5 +1,6 @@
 # Local Compose test credentials.
 listen: ":8080"
+admin_website: "http://localhost:5174"
 snowflake_node: 1
 origins:
   - "http://localhost:5173"

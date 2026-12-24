@@ -1,6 +1,8 @@
 listen: ":8080"
 # Student website used in notification links. Defaults to the first allowed origin.
 website: "http://localhost:5173"
+# 管理端根地址，不带 /admin。省略时审核提醒沿用 website。
+admin_website: "http://localhost:5174"
 # 校园认证新申请提醒，按邮箱分别投递。仅在部署配置中填写真实收件地址。
 verification_reviewers: []
 snowflake_node: 1

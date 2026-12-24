@@ -3,7 +3,9 @@ package platform
 import (
 	"encoding/base64"
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 
 	"github.com/go-playground/validator/v10"
 	"go.yaml.in/yaml/v3"
@@ -14,6 +16,7 @@ type Config struct {
 	Node                  int64       `yaml:"snowflake_node" validate:"min=0,max=1023"`
 	Origins               []string    `yaml:"origins" validate:"dive,url"`
 	Website               string      `yaml:"website" validate:"omitempty,http_url"`
+	AdminWebsite          string      `yaml:"admin_website" validate:"omitempty,http_url"`
 	VerificationReviewers []string    `yaml:"verification_reviewers" validate:"dive,email"`
 	TrustedProxies        []string    `yaml:"trusted_proxies"`
 	SingleLogin           bool        `yaml:"single_login"`
@@ -72,6 +75,13 @@ func LoadConfig(path string, serve bool) (Config, error) {
 	}
 	if err := v.Struct(c); err != nil {
 		return c, err
+	}
+	if c.AdminWebsite != "" {
+		site, err := url.Parse(c.AdminWebsite)
+		if err != nil || site.Hostname() == "" || site.User != nil || strings.ContainsAny(c.AdminWebsite, "?#") ||
+			(site.EscapedPath() != "" && site.EscapedPath() != "/") {
+			return c, fmt.Errorf("admin_website must be an HTTP(S) origin without credentials, path, query or fragment")
+		}
 	}
 	if c.Mail.Mode == "smtp" && c.Mail.Port == 0 {
 		return c, fmt.Errorf("mail.port is required when mail.mode is smtp")

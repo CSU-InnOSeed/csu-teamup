@@ -163,7 +163,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 	modules := bootstrap.Assemble(bootstrap.Dependencies{DB: db, Redis: kv, Node: node, Secret: bytes.Repeat([]byte{1}, 32), DataKey: bytes.Repeat([]byte{2}, 32),
 		SMS:  accountstore.SMS{URL: providers.URL + "/send", Token: "integration-only", Client: providers.Client()},
 		Mail: recordedMail{mu: &mu, proofs: proofs, notices: &deliveries, reviewRecipients: &reviewRecipients}, Website: "https://example.org",
-		VerificationReviewers: append(reviewers, "A@example.org"),
+		AdminWebsite: "https://ops.example.org/", VerificationReviewers: append(reviewers, "A@example.org"),
 		Objects: assetstore.S3{Endpoint: endpoint, Bucket: "private", Region: "us-east-1", PathStyle: true,
 			Credentials: aws.Credentials{AccessKeyID: "test", SecretAccessKey: "test"}, Client: providers.Client()}})
 	gin.SetMode(gin.TestMode)
@@ -484,7 +484,7 @@ func TestStudentAndAdminJourney(t *testing.T) {
 		}
 		for _, notice := range deliveries[len(deliveries)-len(reviewers):] {
 			redacted := strings.ReplaceAll(notice, verification["id"].(string), "")
-			if !strings.Contains(notice, "https://example.org/admin/verification-requests/"+verification["id"].(string)) ||
+			if !strings.Contains(notice, "https://ops.example.org/admin/verification-requests/"+verification["id"].(string)) ||
 				strings.Contains(redacted, studentNo) || strings.Contains(notice, "测试同学") || strings.Contains(notice, "@") {
 				t.Fatal("unexpected verification mail content")
 			}

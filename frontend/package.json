@@ -10,7 +10,7 @@
     "test:e2e:ci": "node tests/e2e/run-ci.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test": "node --experimental-strip-types --test tests/recruitment.test.mjs",
+    "test": "node --experimental-strip-types --test tests/recruitment.test.mjs tests/admin-site.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

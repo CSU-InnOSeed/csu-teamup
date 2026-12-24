@@ -72,6 +72,7 @@ func run(log *slog.Logger) error {
 	}
 	deps := bootstrap.Dependencies{DB: db, Node: node, Secret: []byte(cfg.JWTSecret), DataKey: cfg.DataKey, SingleLogin: cfg.SingleLogin}
 	deps.Website = cfg.Website
+	deps.AdminWebsite = cfg.AdminWebsite
 	deps.VerificationReviewers = cfg.VerificationReviewers
 	if deps.Website == "" && len(cfg.Origins) > 0 {
 		deps.Website = cfg.Origins[0]

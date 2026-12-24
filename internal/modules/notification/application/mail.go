@@ -16,6 +16,13 @@ import (
 
 const verificationReview = "VERIFICATION_REVIEW"
 
+func (s *Service) mailSite(kind string) string {
+	if kind == verificationReview && s.AdminWebsite != "" {
+		return strings.TrimRight(s.AdminWebsite, "/")
+	}
+	return strings.TrimRight(s.Website, "/")
+}
+
 func (s *Service) ReviewMail(tx *gorm.DB) (domain.ReviewMailSetting, error) {
 	var setting domain.ReviewMailSetting
 	err := tx.Take(&setting, "id=1").Error
@@ -334,7 +341,7 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 		if target == "" {
 			continue
 		}
-		site := strings.TrimRight(s.Website, "/")
+		site := s.mailSite(job.Kind)
 		stamp := job.CreatedAt.In(shared.Shanghai()).Format("2006-01-02 15:04")
 		var body string
 		if job.Kind == verificationReview {
