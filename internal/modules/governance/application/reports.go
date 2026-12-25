@@ -152,7 +152,9 @@ func (s *Service) Reports(ctx context.Context, user shared.ID, filter string, li
 	if user != 0 {
 		q = q.Where("user_id=?", user)
 	}
-	if filter != "" {
+	if user == 0 && filter == "UNRESOLVED" {
+		q = q.Where("status IN ('OPEN','IN_REVIEW')")
+	} else if filter != "" {
 		q = q.Where("status=?", filter)
 	}
 	rows := make([]domain.Report, 0)

@@ -255,7 +255,9 @@ func (s *Service) AdminUsers(ctx context.Context, status string, limit, offset i
 	  CASE WHEN phone IS NOT NULL THEN LEFT(phone,6)||'****'||RIGHT(phone,4) END phone,
 	  users.username,users.pending_username,users.username_request_id,users.nickname,users.status,users.created_at,users.deletion_requested_at,
 	  EXISTS(SELECT 1 FROM identities i WHERE i.user_id=users.id AND i.revoked_at IS NULL AND i.valid_until > NOW()) verified`)
-	if status != "" {
+	if status == "CURRENT" {
+		q = q.Where("NOT users.is_test AND users.status <> 'DELETED' AND users.created_at <= ?", shared.Now())
+	} else if status != "" {
 		q = q.Where("users.status=?", status)
 	}
 	out := make([]AdminUserView, 0)

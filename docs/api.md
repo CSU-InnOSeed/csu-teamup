@@ -215,6 +215,7 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | POST `/auth/login` | `username, password`，进入独立身份域 |
 | POST `/auth/password`、`/auth/refresh`、`/auth/logout` | 修改密码传 `current_password, new_password`；刷新传 `refresh_token` |
 | GET `/overview`、`/stats` | 工作概览和基础业务指标，`/overview` 的 `open_feedback` 为待处理反馈数 |
+| GET `/stats/users` | `overview:read`，返回当前用户数、注册趋势和同期对比。详见[用户增长](#用户增长) |
 | GET `/stats/weekly?date=YYYY-MM-DD` | `overview:read`，返回日期所在周的聚合统计，省略日期取本周。详见[组队周报](#组队周报) |
 | GET `/verification-requests` | `VERIFIER`，审核队列，可按 `status` 筛选（`PENDING`、`APPROVED`、`REJECTED`、`WITHDRAWN`、`REVOKED`），不传状态时查询全部。列表每行和审核详情顶层返回 `applicant_nickname`、`school_name`、`campus_name`，列表不返回证件姓名和学号 |
 | GET `/verification-requests/:id`、`/verification-requests/:id/assets/:asset_id` | `VERIFIER`，详情及带水印的材料读取 |
@@ -222,9 +223,9 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | POST `/users/:id/revoke-verification` | `VERIFIER`，须传 `reason` |
 | GET `/recruitments`、`/recruitments/:id`、`/recruitments/:id/assets/:asset_id` | `MODERATOR`，按类别、学校、城市、状态查询和巡检 |
 | POST `/recruitments/:id/{hide,restore}` | `MODERATOR`，下架传 `reason` |
-| GET `/users` | `USER_ADMIN`，脱敏账号列表，可传 `status` |
+| GET `/users` | `USER_ADMIN`，脱敏账号列表，可传 `status`。`status=CURRENT` 按看板当前用户总数的口径筛选 |
 | POST `/users/:id/{disable,restore,revoke-sessions,complete-deletion}` | `USER_ADMIN`，禁用须传 `reason` |
-| GET `/reports`、`/reports/:id`、`/reports/:id/assets/:asset_id` | `MODERATOR`，举报与证据 |
+| GET `/reports`、`/reports/:id`、`/reports/:id/assets/:asset_id` | `MODERATOR`，举报与证据。列表传 `status=UNRESOLVED` 合并查询待处理和处理中的工单 |
 | POST `/reports/:id/decision` | `MODERATOR`，`status=IN_REVIEW\|RESOLVED\|DISMISSED, resolution?`，结案必填结论 |
 | GET `/reports/:id/contact`、`/reports/:id/contact/assets/:asset_id` | `CONTACT_REVIEWER`，限未完结的联系举报工单，读取留审计 |
 | GET `/feedback`、`/feedback/:id`、`/feedback/:id/assets/:asset_id` | `feedback:manage`（`SYSTEM` 或 `MODERATOR`）。列表支持 `status=OPEN` 或 `RESOLVED`、`limit` 和 `offset`，不传状态时查询全部。图片须属于对应反馈，读取留审计。 |
@@ -250,6 +251,14 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 - 默认保留原值。更正时传 `corrected_card_expires_at`（RFC 3339，北京时间到期日 23:59:59）。核对证件确未注明到期日后，传 `clear_card_expiry: true` 清空原值。两种操作互斥，传 `null` 不会清空日期。
 - 更正或清空时应同时提交当前 `version` 和 `reason`（去除首尾空白后 1–300 字）。按北京时间比较日期，未改变时返回 422 `unchanged_card_expiry`。审核人、申请单号、原日期、新日期及原因记录在 `verification_card_expiry_corrected` 审计事件中。日期、审核状态、认证身份、审计及通知在同一事务提交，失败时全部回滚。
 - 认证期限取申请时保存的系统期限、更正后的证件到期时间、审核人选填的 `valid_until` 中最早的有效上限。证件已过期时返回 422 `verification_card_expired`，单独延后 `valid_until` 无法通过。审核截止时间和版本检查仍然生效。
+
+### 用户增长
+
+`GET /admin/api/v1/stats/users` 只返回学生账号的汇总数据，排除标记为 `is_test` 的账号。统计时刻 `as_of` 和每日边界均按北京时间计算。管理员存放在独立账号表中。
+
+- `total` 为当前用户总数，包含正常、禁用和待注销账号，排除已注销账号。`verified` 为其中账号正常且校园认证仍有效的用户数。
+- `today`、`last_7d` 和 `last_30d` 的 `count` 分别为今天、近 7 天、近 30 天的新增人数，包含今天，按注册时间计算，后续注销不扣减。各自的 `previous` 将整个统计区间向前移动 1、7 或 30 天。例如，周三 10 点的近 7 天截至周三 10 点，对比期截至上周三 10 点。
+- `daily` 按日期升序返回含今天在内的 30 项，每项含 `date`（YYYY-MM-DD）和 `count`，无注册的日期填 0。
 
 ### 组队周报
 
