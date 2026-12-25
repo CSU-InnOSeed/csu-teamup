@@ -117,6 +117,35 @@ func RegisterAdmin(g *gin.RouterGroup, s *app.Service, middleware transport.Midd
 		v, err := s.ReviewMail(transport.Context(c))
 		transport.Reply(c, 200, v, err)
 	})
+	g.POST("/policy/verification-qq/bind", middleware.Permission("rbac:manage"), middleware.Rate("review_qq_bind", 3), func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			Version int `json:"version"`
+		}](c, false)
+		if !ok {
+			return
+		}
+		if in.Version < 1 {
+			transport.Fail(c, shared.ErrInvalid)
+			return
+		}
+		v, err := s.BindReviewQQ(transport.Context(c), transport.Actor(c), in.Version)
+		transport.Reply(c, 202, v, err)
+	})
+	g.POST("/policy/verification-qq/activate", middleware.Permission("rbac:manage"), middleware.Rate("review_qq_activate", 6), func(c *gin.Context) {
+		in, ok := transport.Body[struct {
+			Version int    `json:"version"`
+			Code    string `json:"code"`
+		}](c, false)
+		if !ok {
+			return
+		}
+		if in.Version < 1 || len(in.Code) != 6 {
+			transport.Fail(c, shared.ErrInvalid)
+			return
+		}
+		v, err := s.ActivateReviewQQ(transport.Context(c), transport.Actor(c), in.Version, in.Code)
+		transport.Reply(c, 200, v, err)
+	})
 	g.PUT("/policy/verification-mail", middleware.Permission("rbac:manage"), func(c *gin.Context) {
 		in, ok := transport.Body[struct {
 			Enabled *bool `json:"enabled"`

@@ -238,7 +238,9 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | GET `/audit`、`/audit/mine` | 全局审计需 `SYSTEM`，其他管理员可查本人记录 |
 | GET `/jobs/assets`、POST `/jobs/assets/:id/retry` | `SYSTEM`，失败的对象清理及手动重试 |
 | GET/PUT `/policy` | `SYSTEM`，提交完整设置和当前 `version`，认证期限、超时和容量的改动只用于新记录 |
-| GET/PUT `/policy/verification-mail` | 需 `rbac:manage`。返回 `enabled`、去重后的 `recipient_count` 和独立的 `version`。PUT 仅提交布尔值 `enabled` 和当前 `version`，过期返回 409。暂停会跳过排队及待重试的管理员审核邮件，恢复后不补发。 |
+| GET/PUT `/policy/verification-mail` | 需 `rbac:manage`。返回邮件开关 `enabled`、去重后的 `recipient_count` 和渠道版本 `version`，附带 `qq_configured`、`qq_enabled`、`qq_state`、可选的 `qq_expires_at` 和 `qq_delivery`。PUT 传布尔值 `enabled` 和当前 `version`，过期返回 409。PUT 解除群绑定或取消未完成的绑定，切回邮件或关闭提醒，已关闭期间的申请不补发。 |
+| POST `/policy/verification-qq/bind` | 需 `rbac:manage`。传 `version`，返回 202 及新版本、一次性 `command` 和 `expires_at`。轮询上方 GET，`waiting` 时在目标群 @ 机器人并发送指令。匹配成功后自动发送一条无业务数据的测试消息。 |
+| POST `/policy/verification-qq/activate` | 需 `rbac:manage`。在 `confirm` 状态提交当前 `version` 和群内收到的 6 位 `code`。返回更新后的渠道配置。确认码错误或过期返回 422。详情见[群提醒说明](qq-review.md)。 |
 | GET/POST `/admins`、PATCH `/admins/:id` | `SYSTEM`，查询、创建或停用管理员；创建传 `username, password`，状态修改传 `enabled` |
 | GET `/admins/:id/roles`、PUT/DELETE `/admins/:id/roles/:role` | `SYSTEM`，查看权限定义、授予或撤销角色 |
 

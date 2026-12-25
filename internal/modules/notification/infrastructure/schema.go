@@ -23,6 +23,10 @@ func MigrateReviewMail(tx *gorm.DB) error {
 	return tx.Create(&domain.ReviewMailSetting{ID: 1, Enabled: true, Version: 1}).Error
 }
 
+func MigrateReviewQQ(tx *gorm.DB) error {
+	return tx.AutoMigrate(&domain.ReviewMailSetting{})
+}
+
 func AddConstraints(tx *gorm.DB) error {
 	for _, statement := range []string{
 		"CREATE INDEX notifications_feed ON notifications(user_id,id DESC)",

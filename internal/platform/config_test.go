@@ -36,6 +36,20 @@ func TestLoadConfigFromYAML(t *testing.T) {
 	if len(cfg.VerificationReviewers) != 2 || cfg.VerificationReviewers[1] != "two@example.org" {
 		t.Fatal("review recipients not loaded")
 	}
+	withBot := strings.Replace(config, `app_id: ""`, `app_id: "123456"`, 1)
+	if err := os.WriteFile(path, []byte(withBot), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path, true); err == nil {
+		t.Fatal("incomplete bot configuration accepted")
+	}
+	withBot = strings.Replace(withBot, `app_secret: ""`, `app_secret: "test-only"`, 1)
+	if err := os.WriteFile(path, []byte(withBot), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if bot, err := LoadConfig(path, true); err != nil || bot.QQBot.AppID != "123456" {
+		t.Fatal("bot configuration not loaded", err)
+	}
 	if err := os.WriteFile(path, []byte(strings.Replace(config, "one@example.org", "invalid", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}

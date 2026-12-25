@@ -44,6 +44,9 @@ type campusService interface {
 type notificationService interface {
 	ReviewMail(tx *gorm.DB) (notificationdomain.ReviewMailSetting, error)
 	SetReviewMail(tx *gorm.DB, enabled bool, version int) (notificationdomain.ReviewMailSetting, error)
+	StartReviewQQ(tx *gorm.DB, version int, now time.Time) (notificationdomain.QQBinding, error)
+	ListenReviewQQ(binding notificationdomain.QQBinding)
+	ActivateReviewQQ(tx *gorm.DB, version int, code string, now time.Time) (notificationdomain.ReviewMailSetting, error)
 	Notify(tx *gorm.DB, user shared.ID, kind string, ref, recruit shared.ID) error
 }
 

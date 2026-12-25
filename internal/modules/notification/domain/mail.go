@@ -86,11 +86,34 @@ func (p Preferences) Next(kind string, t time.Time) time.Time {
 }
 
 type ReviewMailSetting struct {
-	ID             int  `gorm:"primaryKey;autoIncrement:false" json:"-"`
-	Enabled        bool `gorm:"not null" json:"enabled"`
-	Version        int  `gorm:"not null" json:"version"`
-	RecipientCount int  `gorm:"-" json:"recipient_count"`
+	ID      int  `gorm:"primaryKey;autoIncrement:false" json:"-"`
+	Enabled bool `gorm:"not null" json:"enabled"`
+	Version int  `gorm:"not null" json:"version"`
+	// Starting or cancelling a test changes Version but must not interrupt an SMTP retry.
+	MailEpoch      int        `gorm:"not null;default:0" json:"-"`
+	RecipientCount int        `gorm:"-" json:"recipient_count"`
+	QQConfigured   bool       `gorm:"-" json:"qq_configured"`
+	QQEnabled      bool       `gorm:"not null;default:false" json:"qq_enabled"`
+	QQState        string     `gorm:"not null;default:''" json:"qq_state"`
+	QQExpiresAt    *time.Time `json:"qq_expires_at,omitempty"`
+	QQApp          string     `json:"-"`
+	QQGroup        []byte     `json:"-"`
+	QQProof        string     `json:"-"`
+	QQNextAt       *time.Time `json:"-"`
+	QQDelivery     string     `json:"qq_delivery,omitempty"`
 }
+
+type QQBinding struct {
+	Version   int       `json:"version"`
+	Command   string    `json:"command"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+var (
+	ErrQQPermission = shared.Problem(422, "qq_group_permission")
+	ErrQQQuiet      = shared.Problem(422, "qq_quiet_hours")
+	ErrQQUncertain  = shared.Problem(502, "qq_unconfirmed")
+)
 
 type MailTask struct {
 	ID            shared.ID `gorm:"primaryKey;autoIncrement:false"`

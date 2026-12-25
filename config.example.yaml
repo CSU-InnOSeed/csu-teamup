@@ -5,6 +5,11 @@ website: "http://localhost:5173"
 admin_website: "http://localhost:5174"
 # 校园认证新申请提醒，按邮箱分别投递。仅在部署配置中填写真实收件地址。
 verification_reviewers: []
+# 可选。仅填入服务端私有配置。配置后到运营后台绑定并验证 QQ 群才会切换。
+# 切换后，群提醒失败时只向 verification_reviewers 的第一个地址发送备用邮件。
+qq_bot:
+  app_id: ""
+  app_secret: ""
 snowflake_node: 1
 origins:
   - "http://localhost:5173"

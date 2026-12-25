@@ -30,6 +30,7 @@ type Dependencies struct {
 	Website               string
 	AdminWebsite          string
 	VerificationReviewers []string
+	QQ                    notification.QQBot
 }
 
 type Modules struct {
@@ -55,6 +56,7 @@ func Assemble(d Dependencies) Modules {
 	notifications := &notification.Service{DB: d.DB, ID: nextID, Cipher: cipher, Website: d.Website, Mailer: mailer}
 	notifications.AdminWebsite = d.AdminWebsite
 	notifications.VerificationReviewers = d.VerificationReviewers
+	notifications.QQ = d.QQ
 	assets := &asset.Service{DB: d.DB, ID: nextID, Objects: d.Objects}
 	campuses := &campus.Service{Bindings: bindings, DB: d.DB, ID: nextID, Cipher: cipher, Limiter: limiter, Redis: d.Redis, Account: accounts, Notification: notifications}
 	govern := &governance.Service{Bindings: bindings, DB: d.DB, ID: nextID, Limiter: limiter, Account: accounts, Asset: assets, Campus: campuses, Notification: notifications}

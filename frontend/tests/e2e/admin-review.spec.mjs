@@ -129,9 +129,17 @@ test('管理端审核邮件开关保存后刷新仍生效，普通审核员无�
   const change = { enabled: !before.enabled, version: before.version }
   await app.api('reviewer2', path, undefined, 'GET', 403)
   await app.api('reviewer2', path, change, 'PUT', 403)
+  expect(before.qq_enabled).toBe(false)
+  expect(before.qq_configured).toBe(false)
+  const bind = '/policy/verification-qq/bind'
+  await app.api('reviewer2', bind, { version: before.version }, 'POST', 403)
+  await app.api('reviewer2', '/policy/verification-qq/activate', { version: before.version, code: 'ABCDEF' }, 'POST', 403)
+  await app.api('reviewer1', bind, { version: before.version }, 'POST', 422)
   const page = await app.page('reviewer1')
   await page.goto('/admin/policy')
   const toggle = page.getByRole('switch', { name: '校园认证审核邮件' })
+  await expect(page.getByRole('heading', { name: 'QQ 群提醒' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '开始绑定 QQ 群' })).toHaveCount(0)
   await expect(toggle).toHaveAttribute('aria-checked', String(before.enabled))
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-checked', String(change.enabled))

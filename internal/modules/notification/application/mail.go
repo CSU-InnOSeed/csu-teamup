@@ -17,7 +17,7 @@ import (
 const verificationReview = "VERIFICATION_REVIEW"
 
 func (s *Service) mailSite(kind string) string {
-	if kind == verificationReview && s.AdminWebsite != "" {
+	if (kind == verificationReview || kind == qqFallback) && s.AdminWebsite != "" {
 		return strings.TrimRight(s.AdminWebsite, "/")
 	}
 	return strings.TrimRight(s.Website, "/")
@@ -31,22 +31,33 @@ func (s *Service) ReviewMail(tx *gorm.DB) (domain.ReviewMailSetting, error) {
 		unique[strings.ToLower(address)] = true
 	}
 	setting.RecipientCount = len(unique)
+	s.describeQQ(&setting, shared.Now())
 	return setting, err
+}
+
+func stopReviewEmails(tx *gorm.DB) error {
+	return tx.Model(&domain.MailTask{}).Where("kind=? AND status IN ('QUEUED','RETRY')", verificationReview).
+		Updates(map[string]any{"status": "SKIPPED", "reason": "review_mail_disabled"}).Error
 }
 
 func (s *Service) SetReviewMail(tx *gorm.DB, enabled bool, version int) (domain.ReviewMailSetting, error) {
 	var empty domain.ReviewMailSetting
 	res := tx.Model(&empty).Where("id=1 AND version=?", version).
-		Updates(map[string]any{"enabled": enabled, "version": version + 1})
+		Updates(map[string]any{"enabled": enabled, "version": version + 1, "qq_enabled": false, "qq_state": "",
+			"mail_epoch": gorm.Expr("CASE WHEN enabled<>? OR qq_enabled THEN mail_epoch+1 ELSE mail_epoch END", enabled),
+			"qq_app":     nil, "qq_group": nil, "qq_proof": nil, "qq_expires_at": nil, "qq_next_at": nil, "qq_delivery": nil})
 	if res.Error != nil {
 		return empty, res.Error
 	}
 	if res.RowsAffected == 0 {
 		return empty, shared.ErrVersion
 	}
+	if err := tx.Model(&domain.MailTask{}).Where("(kind=? AND status IN ('QQ_WAIT','QQ_SEND')) OR (kind=? AND status IN ('QUEUED','RETRY'))", qqReview, qqFallback).
+		Updates(map[string]any{"status": "SKIPPED", "reason": "qq_disabled"}).Error; err != nil {
+		return empty, err
+	}
 	if !enabled {
-		if err := tx.Model(&domain.MailTask{}).Where("kind=? AND status IN ('QUEUED','RETRY')", verificationReview).
-			Updates(map[string]any{"status": "SKIPPED", "reason": "review_mail_disabled"}).Error; err != nil {
+		if err := stopReviewEmails(tx); err != nil {
 			return empty, err
 		}
 	}
@@ -55,15 +66,18 @@ func (s *Service) SetReviewMail(tx *gorm.DB, enabled bool, version int) (domain.
 
 // 审核提醒不属于申请人的个人邮件。每份申请和收件邮箱只入队一次。
 func (s *Service) EnqueueVerificationReview(tx *gorm.DB, id shared.ID) error {
-	if len(s.VerificationReviewers) == 0 {
-		return nil
-	}
 	// 与关闭操作串行，防止暂停后仍有新任务写入。
 	var setting domain.ReviewMailSetting
-	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Take(&setting, "id=1").Error; err != nil || !setting.Enabled {
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Take(&setting, "id=1").Error; err != nil {
 		return err
 	}
 	now := shared.Now()
+	if setting.QQEnabled {
+		return s.queueQQ(tx, id, now)
+	}
+	if !setting.Enabled || len(s.VerificationReviewers) == 0 {
+		return nil
+	}
 	jobs := make([]domain.MailTask, 0, len(s.VerificationReviewers))
 	for _, to := range s.VerificationReviewers {
 		digest := s.Cipher.Digest(strings.ToLower(to))
@@ -295,9 +309,22 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 				target, subject = to, title
 				return tx.Model(&job).Updates(map[string]any{"status": "SENDING", "attempts": job.Attempts + 1}).Error
 			}
-			if job.Kind == verificationReview {
+			if job.Kind == verificationReview || job.Kind == qqFallback {
 				if err := tx.Take(&reviewSetting, "id=1").Error; err != nil {
 					return err
+				}
+				if job.Kind == qqFallback {
+					if !reviewSetting.QQEnabled || len(s.VerificationReviewers) == 0 || job.Recipient != s.Cipher.Digest(strings.ToLower(s.VerificationReviewers[0])) {
+						return skip("qq_fallback_disabled")
+					}
+					var pending int64
+					if err := pendingQQ(tx, job.EventKey).Count(&pending).Error; err != nil {
+						return err
+					}
+					if pending == 0 {
+						return skip("obsolete")
+					}
+					return claim(s.VerificationReviewers[0], "QQ 群提醒未确认，校园认证待审核")
 				}
 				if !reviewSetting.Enabled {
 					return skip("review_mail_disabled")
@@ -344,7 +371,12 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 		site := s.mailSite(job.Kind)
 		stamp := job.CreatedAt.In(shared.Shanghai()).Format("2006-01-02 15:04")
 		var body string
-		if job.Kind == verificationReview {
+		if job.Kind == qqFallback {
+			body = "QQ 群提醒未能确认送达，仍有校园认证申请待处理。请登录麓伴管理后台查看待审核列表，并检查群机器人权限。\n"
+			if site != "" {
+				body += site + "/admin/verification-requests?status=PENDING\n"
+			}
+		} else if job.Kind == verificationReview {
 			body = fmt.Sprintf("有一份新的校园认证申请，请登录麓伴管理后台审核。\n提交时间 %s（北京时间）\n申请编号 %d\n\n如已处理，请忽略此邮件。\n", stamp, job.Reference)
 			if site != "" {
 				body += fmt.Sprintf("查看申请 %s/admin/verification-requests/%d\n", site, job.Reference)
@@ -355,13 +387,13 @@ func (s *Service) Deliver(ctx context.Context, now time.Time) error {
 		sendErr := s.Mailer.SendNotice(ctx, target, "麓伴 · "+subject, body)
 		update := deliveryResult(sendErr, job.Attempts, now)
 		// SMTP 发送期间可能已暂停。旧任务不能在重新开启后重试。
-		if job.Kind == verificationReview && update["status"] == "RETRY" {
+		if (job.Kind == verificationReview || job.Kind == qqFallback) && update["status"] == "RETRY" {
 			err = db.Transaction(func(tx *gorm.DB) error {
 				var current domain.ReviewMailSetting
 				if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Take(&current, "id=1").Error; err != nil {
 					return err
 				}
-				if !current.Enabled || current.Version != reviewSetting.Version {
+				if current.MailEpoch != reviewSetting.MailEpoch || (job.Kind == verificationReview && !current.Enabled) || (job.Kind == qqFallback && !current.QQEnabled) {
 					update = map[string]any{"status": "SKIPPED", "reason": "review_mail_disabled"}
 				}
 				return tx.Model(&job).Where("status='SENDING'").Updates(update).Error

@@ -18,6 +18,7 @@ import (
 	"csu-teamup/internal/bootstrap"
 	accountstore "csu-teamup/internal/modules/account/infrastructure"
 	assetstore "csu-teamup/internal/modules/asset/infrastructure"
+	notificationstore "csu-teamup/internal/modules/notification/infrastructure"
 	"csu-teamup/internal/platform"
 	"csu-teamup/internal/platform/postgres"
 
@@ -103,6 +104,9 @@ func run(log *slog.Logger) error {
 	}
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	deps.Redis = cache
+	if cfg.QQBot.AppID != "" {
+		deps.QQ = notificationstore.NewQQBot(cfg.QQBot.AppID, cfg.QQBot.AppSecret, client)
+	}
 	deps.SMS = accountstore.SMS{URL: cfg.SMS.URL, Token: cfg.SMS.Token, Client: client}
 	switch cfg.Mail.Mode {
 	case "smtp":

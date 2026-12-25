@@ -14,6 +14,21 @@ import (
 )
 
 func (s Modules) RunJobs(ctx context.Context, log *slog.Logger) {
+	// Run independently from both SMTP and waitlist deadlines.
+	go func() {
+		ticks := time.NewTicker(15 * time.Second)
+		defer ticks.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticks.C:
+				if err := s.Notification.DeliverQQ(ctx, shared.Now()); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "QQ review delivery failed", "error_type", errorType(err))
+				}
+			}
+		}
+	}()
 	// An SMTP timeout must not delay a waiting student's confirmation window.
 	go func() {
 		ticks := time.NewTicker(15 * time.Second)

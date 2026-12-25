@@ -17,7 +17,7 @@ func (s *Service) EraseUserData(tx *gorm.DB, user shared.ID) error {
 }
 
 func (s *Service) PurgeExpired(tx *gorm.DB, at time.Time) error {
-	if err := tx.Where("created_at<? AND status NOT IN ('QUEUED','SENDING','RETRY')", at.AddDate(0, 0, -30)).Delete(&domain.MailTask{}).Error; err != nil {
+	if err := tx.Where("created_at<? AND status NOT IN ('QUEUED','SENDING','RETRY','QQ_WAIT','QQ_SEND')", at.AddDate(0, 0, -30)).Delete(&domain.MailTask{}).Error; err != nil {
 		return err
 	}
 	return tx.Where("created_at<?", at.AddDate(-1, 0, 0)).Delete(&domain.Notification{}).Error

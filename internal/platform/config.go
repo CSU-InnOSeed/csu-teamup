@@ -12,21 +12,25 @@ import (
 )
 
 type Config struct {
-	Listen                string      `yaml:"listen" validate:"required"`
-	Node                  int64       `yaml:"snowflake_node" validate:"min=0,max=1023"`
-	Origins               []string    `yaml:"origins" validate:"dive,url"`
-	Website               string      `yaml:"website" validate:"omitempty,http_url"`
-	AdminWebsite          string      `yaml:"admin_website" validate:"omitempty,http_url"`
-	VerificationReviewers []string    `yaml:"verification_reviewers" validate:"dive,email"`
-	TrustedProxies        []string    `yaml:"trusted_proxies"`
-	SingleLogin           bool        `yaml:"single_login"`
-	Trace                 TraceConfig `yaml:"trace"`
-	Postgres              string      `yaml:"postgres_dsn" validate:"required"`
-	Redis                 string      `yaml:"redis_url" validate:"required"`
-	JWTSecret             string      `yaml:"jwt_secret" validate:"min=32"`
-	DataKey               []byte      `yaml:"-"`
-	DataKeyBase64         string      `yaml:"data_key" validate:"required"`
-	SMS                   struct {
+	Listen                string   `yaml:"listen" validate:"required"`
+	Node                  int64    `yaml:"snowflake_node" validate:"min=0,max=1023"`
+	Origins               []string `yaml:"origins" validate:"dive,url"`
+	Website               string   `yaml:"website" validate:"omitempty,http_url"`
+	AdminWebsite          string   `yaml:"admin_website" validate:"omitempty,http_url"`
+	VerificationReviewers []string `yaml:"verification_reviewers" validate:"dive,email"`
+	QQBot                 struct {
+		AppID     string `yaml:"app_id" validate:"required_with=AppSecret,omitempty,numeric"`
+		AppSecret string `yaml:"app_secret" validate:"required_with=AppID"`
+	} `yaml:"qq_bot"`
+	TrustedProxies []string    `yaml:"trusted_proxies"`
+	SingleLogin    bool        `yaml:"single_login"`
+	Trace          TraceConfig `yaml:"trace"`
+	Postgres       string      `yaml:"postgres_dsn" validate:"required"`
+	Redis          string      `yaml:"redis_url" validate:"required"`
+	JWTSecret      string      `yaml:"jwt_secret" validate:"min=32"`
+	DataKey        []byte      `yaml:"-"`
+	DataKeyBase64  string      `yaml:"data_key" validate:"required"`
+	SMS            struct {
 		URL   string `yaml:"url" validate:"required,http_url"`
 		Token string `yaml:"token" validate:"required"`
 	} `yaml:"sms"`

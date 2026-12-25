@@ -91,6 +91,10 @@ Content-Type: application/json
 
 每份成功提交的新申请按收件地址分别入队，地址大小写不影响去重。每分钟运行的邮件任务负责投递，临时失败沿用队列重试规则。收件人被移除后，尚未发送的任务会跳过。提醒包含申请编号、北京时间及审核链接，无证件和申请人资料。收件人仍需相应后台权限。可按 `mail_tasks.kind = 'VERIFICATION_REVIEW'` 查看投递状态。
 
+### QQ 群审核提醒
+
+可用现有 QQ 管理群接收校园认证提醒。部署新版本后保留原有邮件设置，系统管理员完成群内测试并核对确认码后才切换。详见[接入、验证与回退步骤](docs/qq-review.md)。
+
 ## Docker
 
 需要从 Amazon ECR Public 获取基础镜像时，可在后端仓库根目录使用 [deploy/Dockerfile.prod](deploy/Dockerfile.prod)。该文件优先通过 goproxy.cn 下载 Go 模块，将编译并发限制为 2。运行时仍需单独挂载配置文件。
