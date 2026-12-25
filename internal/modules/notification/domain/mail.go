@@ -110,9 +110,14 @@ type QQBinding struct {
 }
 
 var (
-	ErrQQPermission = shared.Problem(422, "qq_group_permission")
-	ErrQQQuiet      = shared.Problem(422, "qq_quiet_hours")
-	ErrQQUncertain  = shared.Problem(502, "qq_unconfirmed")
+	ErrQQAccess         = shared.Problem(502, "qq_access_failed")
+	ErrQQGateway        = shared.Problem(502, "qq_gateway_failed")
+	ErrQQGatewayAddress = shared.Problem(502, "qq_gateway_address")
+	ErrQQDial           = shared.Problem(502, "qq_dial_failed")
+	ErrQQIntent         = shared.Problem(502, "qq_intent_denied")
+	ErrQQPermission     = shared.Problem(422, "qq_group_permission")
+	ErrQQQuiet          = shared.Problem(422, "qq_quiet_hours")
+	ErrQQUncertain      = shared.Problem(502, "qq_unconfirmed")
 )
 
 type MailTask struct {

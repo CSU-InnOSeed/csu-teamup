@@ -19,6 +19,19 @@ type qqTransport func(*http.Request) (*http.Response, error)
 
 func (f qqTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestQQGatewayAddresses(t *testing.T) {
+	for _, raw := range []string{"wss://api.sgroup.qq.com/websocket", "wss://api.bot.qq.com/websocket/", "wss://api.sgroup.qq.com:443/websocket/?v=1"} {
+		if !validQQGateway(raw) {
+			t.Errorf("rejected %s", raw)
+		}
+	}
+	for _, raw := range []string{"ws://api.sgroup.qq.com", "wss://api.sgroup.qq.com.example.org", "wss://user@api.bot.qq.com", "wss://api.sgroup.qq.com:8443", "wss://other.qq.com", "invalid"} {
+		if validQQGateway(raw) {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+}
+
 func TestQQActiveMessages(t *testing.T) {
 	tokens, posts := 0, 0
 	transport := qqTransport(func(r *http.Request) (*http.Response, error) {

@@ -132,25 +132,37 @@ func (b *QQBot) Send(ctx context.Context, group, message string) error {
 	return err
 }
 
+// The gateway receives the bot token. Only allow exact QQ hosts on TLS port 443.
+func validQQGateway(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "wss" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	switch strings.TrimSuffix(strings.ToLower(u.Host), ":443") {
+	case "api.bot.qq.com", "api.sgroup.qq.com":
+		return true
+	}
+	return false
+}
+
 // Only subscribe during a binding initiated by an administrator. We don't keep
 // a reader on the group or record messages. Require an exact, one-time command.
 func (b *QQBot) WaitGroup(ctx context.Context, command string, ready func() error) (string, error) {
 	token, err := b.access(ctx)
 	if err != nil {
-		return "", err
+		return "", domain.ErrQQAccess
 	}
 	gateway, err := b.request(ctx, "/gateway", token, nil)
 	if err != nil {
-		return "", err
+		return "", domain.ErrQQGateway
 	}
-	u, err := url.Parse(gateway.URL)
-	if err != nil || u.Scheme != "wss" || u.Host != "api.bot.qq.com" || u.User != nil {
-		return "", errQQ
+	if !validQQGateway(gateway.URL) {
+		return "", domain.ErrQQGatewayAddress
 	}
 	dial := websocket.Dialer{HandshakeTimeout: 8 * time.Second, Proxy: http.ProxyFromEnvironment}
-	conn, _, err := dial.DialContext(ctx, u.String(), nil)
+	conn, _, err := dial.DialContext(ctx, gateway.URL, nil)
 	if err != nil {
-		return "", errQQ
+		return "", domain.ErrQQDial
 	}
 	defer conn.Close()
 	return listenQQ(ctx, conn, token, command, ready)
@@ -188,13 +200,15 @@ func listenQQ(ctx context.Context, conn *websocket.Conn, token, command string, 
 	ticks := time.NewTicker(interval)
 	defer ticks.Stop()
 	events := make(chan qqEvent)
+	var readErr error
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
 		defer close(events)
 		for {
 			var e qqEvent
-			if conn.ReadJSON(&e) != nil {
+			if err := conn.ReadJSON(&e); err != nil {
+				readErr = err // published to the receiver by close(events)
 				return
 			}
 			_ = conn.SetReadDeadline(time.Now().Add(2*interval + 5*time.Second))
@@ -217,6 +231,9 @@ func listenQQ(ctx context.Context, conn *websocket.Conn, token, command string, 
 				return "", errQQ
 			}
 		case e, ok := <-events:
+			if !ok && websocket.IsCloseError(readErr, 4014) {
+				return "", domain.ErrQQIntent
+			}
 			if !ok || e.Op == 7 || e.Op == 9 {
 				return "", errQQ
 			}

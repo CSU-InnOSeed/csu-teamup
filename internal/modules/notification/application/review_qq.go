@@ -94,7 +94,14 @@ func (s *Service) ListenReviewQQ(binding domain.QQBinding) {
 		return
 	}
 	if err != nil || group == "" || state != "waiting" {
-		_ = update(state, map[string]any{"qq_state": "connection_failed", "qq_expires_at": nil})
+		status := "connection_failed"
+		for _, failure := range []*shared.Error{domain.ErrQQAccess, domain.ErrQQGateway, domain.ErrQQGatewayAddress, domain.ErrQQDial, domain.ErrQQIntent} {
+			if errors.Is(err, failure) {
+				status = failure.Code
+				break
+			}
+		}
+		_ = update(state, map[string]any{"qq_state": status, "qq_expires_at": nil})
 		return
 	}
 	if update(state, map[string]any{"qq_state": "testing"}) != nil {
