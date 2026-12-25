@@ -4,7 +4,7 @@ import { type FormEvent, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { query, student } from '../../shared/api'
 import { useAction, useResource } from '../../shared/hooks'
-import { statusNames, verificationStatusNames, type Verification } from '../../shared/model'
+import { statusNames, verificationStatusNames, type Verification, type VerificationRequest } from '../../shared/model'
 import { safePath } from '../../shared/navigation'
 import { Failure, Skeleton } from '../../shared/ui/Feedback'
 import { Field } from '../../shared/ui/Field'
@@ -15,6 +15,7 @@ import { Modal } from '../../shared/ui/Modal'
 import { SchoolFields } from '../../shared/ui/SchoolFields'
 import { ResumeList } from '../recruitment/Resume'
 import { SearchResume } from '../discover/SearchResume'
+import { toInputDate } from '../publish/form'
 import { When } from '../../shared/ui/When'
 
 export function VerificationPage({ reloadMe }: { reloadMe: () => void }) {
@@ -26,6 +27,7 @@ export function VerificationPage({ reloadMe }: { reloadMe: () => void }) {
   const [show, setShow] = useState(false)
   const [selected, setSelected] = useState('')
   const detail = useResource<{
+    verification: VerificationRequest
     document: { name: string; student_no: string; note: string }
     asset_ids: string[]
   }>(selected ? '/verification-requests/' + selected : null)
@@ -121,6 +123,7 @@ export function VerificationPage({ reloadMe }: { reloadMe: () => void }) {
               <div className="stack">
                 <p>姓名 {detail.data.document.name}</p>
                 <p>学号 {detail.data.document.student_no}</p>
+                <p>证件到期日期 {toInputDate(detail.data.verification.card_expires_at).slice(0, 10) || '未填写'}</p>
                 {detail.data.document.note && <p>{detail.data.document.note}</p>}
                 <div className="photo-grid">
                   {detail.data.asset_ids?.map((id) => (
@@ -143,6 +146,7 @@ export function VerificationPage({ reloadMe }: { reloadMe: () => void }) {
 
 function VerificationForm({ onDone }: { onDone: () => void }) {
   const [expires, setExpires] = useState('')
+  const today = toInputDate(new Date().toISOString()).slice(0, 10)
   const [school, setSchool] = useState('')
   const [campus, setCampus] = useState('')
   const [ids, setIds] = useState<string[]>([])
@@ -193,7 +197,15 @@ function VerificationForm({ onDone }: { onDone: () => void }) {
           <Field label="学号" required>
             <input name="student_no" required minLength={2} maxLength={40} autoComplete="off" />
           </Field>
-          <PublishDate label="证件有效期（选填）" dateOnly value={expires} onChange={setExpires} />
+          <PublishDate
+            label="证件到期日期（选填）"
+            dateOnly
+            value={expires}
+            onChange={setExpires}
+            minDate={today}
+            hint="请勿填写发证日期。证件未注明到期日期时，请留空。"
+            error={expires && expires < today ? '证件到期日期不能早于今天。' : undefined}
+          />
           <Field label="补充说明（选填）">
             <textarea name="note" rows={2} maxLength={300} />
           </Field>

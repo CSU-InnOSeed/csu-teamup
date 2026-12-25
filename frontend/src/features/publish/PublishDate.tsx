@@ -15,6 +15,7 @@ type DateProps = {
   initial?: string
   required?: boolean
   error?: string
+  hint?: string
   dateOnly?: boolean
   timeOnly?: boolean
   disabled?: boolean
@@ -33,7 +34,7 @@ export function PublishDate(props: DateProps) {
           id={id}
           min={props.minDate}
           required={props.inputRequired}
-          aria-describedby={error ? id + '-error' : undefined}
+          aria-describedby={error ? id + '-error' : props.hint ? id + '-hint' : undefined}
           disabled={props.disabled}
           type={props.timeOnly ? 'time' : dateOnly ? 'date' : 'datetime-local'}
           value={value}
@@ -44,6 +45,7 @@ export function PublishDate(props: DateProps) {
           <Icon name={props.timeOnly ? 'clock' : 'calendar'} size={18} />
         </button>
       </div>
+      {props.hint && <small id={id + '-hint'} className="muted">{props.hint}</small>}
       {error && <small id={id + '-error'} className="field-error">{error}</small>}
       {open && <Calendar {...props} close={() => setOpen(false)} />}
     </div>

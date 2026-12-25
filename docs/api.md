@@ -111,7 +111,7 @@
 | POST `/school-suggestions` | `school, campus?, city` |
 | GET `/school-suggestions/:id` | 仅申请人可查。通知 `SCHOOL_SUGGESTION_RESOLVED` 的 `reference_id` 对应申请 ID，返回原申请、状态和 `resolution`。 |
 | GET `/me/verification` | 本人当前身份、审核状态和历史轮次 |
-| POST `/verification-requests` | `school_id, campus_id, name, student_no, asset_ids, consent_version, note?, card_expires_at?` |
+| POST `/verification-requests` | `school_id, campus_id, name, student_no, asset_ids, consent_version, note?, card_expires_at?`。证件到期时间为 RFC 3339，按北京时间当日 23:59:59 提交，未注明可省略。已到期返回 422 `verification_card_expired`。 |
 | GET `/verification-requests/:id` | 仅本人，包含提交的结构化资料与受控图片 ID |
 | POST `/verification-requests/:id/withdraw` | `version` |
 | POST `/assets?purpose=VERIFICATION` | multipart 的首个字段为 `file`。目的还可选 `AVATAR, RECRUITMENT, CONTACT, REPORT, FEEDBACK`。浏览器可选 20 MiB 以内原图，按需处理后逐张发送。接口接收 JPG、PNG，头像上限 5 MiB，其余 10 MiB，最多 2400 万像素。服务端去除元数据，优先保留认证和二维码细节，重编码超限时逐步调整质量和尺寸。422 区分 `image_too_large`、`image_too_many_pixels`、`invalid_image`、`image_too_large_after_processing`。 |
@@ -218,7 +218,7 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | GET `/stats/weekly?date=YYYY-MM-DD` | `overview:read`，返回日期所在周的聚合统计，省略日期取本周。详见[组队周报](#组队周报) |
 | GET `/verification-requests` | `VERIFIER`，审核队列，可按 `status` 筛选（`PENDING`、`APPROVED`、`REJECTED`、`WITHDRAWN`、`REVOKED`），不传状态时查询全部。列表每行和审核详情顶层返回 `applicant_nickname`、`school_name`、`campus_name`，列表不返回证件姓名和学号 |
 | GET `/verification-requests/:id`、`/verification-requests/:id/assets/:asset_id` | `VERIFIER`，详情及带水印的材料读取 |
-| POST `/verification-requests/:id/{approve,reject}` | `VERIFIER`，审核传 `version, reason?, valid_until?`；退回必填原因 |
+| POST `/verification-requests/:id/{approve,reject}` | `VERIFIER`，审核传 `version, reason?, valid_until?`。退回必填原因。通过时可同时更正证件到期日期，见下文。 |
 | POST `/users/:id/revoke-verification` | `VERIFIER`，须传 `reason` |
 | GET `/recruitments`、`/recruitments/:id`、`/recruitments/:id/assets/:asset_id` | `MODERATOR`，按类别、学校、城市、状态查询和巡检 |
 | POST `/recruitments/:id/{hide,restore}` | `MODERATOR`，下架传 `reason` |
@@ -242,6 +242,14 @@ WebSocket 只做推送，消息仍先落 PostgreSQL。浏览器不能给握手�
 | GET `/admins/:id/roles`、PUT/DELETE `/admins/:id/roles/:role` | `SYSTEM`，查看权限定义、授予或撤销角色 |
 
 站内通知和业务在同一 PostgreSQL 事务落库，前端轮询即可读取。私聊消息同样先写 PostgreSQL，WebSocket 只推送增量。Redis 只缓存公共分类字典、限流窗口和短时私聊 ticket，队伍访问、联系人读取和校园认证资格始终查询业务库。
+
+### 审核时更正证件到期日期
+
+审核详情中的 `verification.card_expires_at` 是当前证件到期时间，未填写时省略。只有 `POST /admin/api/v1/verification-requests/:id/approve` 支持在通过的同时更正。
+
+- 默认保留原值。更正时传 `corrected_card_expires_at`（RFC 3339，北京时间到期日 23:59:59）。核对证件确未注明到期日后，传 `clear_card_expiry: true` 清空原值。两种操作互斥，传 `null` 不会清空日期。
+- 更正或清空时应同时提交当前 `version` 和 `reason`（去除首尾空白后 1–300 字）。按北京时间比较日期，未改变时返回 422 `unchanged_card_expiry`。审核人、申请单号、原日期、新日期及原因记录在 `verification_card_expiry_corrected` 审计事件中。日期、审核状态、认证身份、审计及通知在同一事务提交，失败时全部回滚。
+- 认证期限取申请时保存的系统期限、更正后的证件到期时间、审核人选填的 `valid_until` 中最早的有效上限。证件已过期时返回 422 `verification_card_expired`，单独延后 `valid_until` 无法通过。审核截止时间和版本检查仍然生效。
 
 ### 组队周报
 

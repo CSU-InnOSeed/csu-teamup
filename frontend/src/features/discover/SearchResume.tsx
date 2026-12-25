@@ -23,7 +23,7 @@ export function VerificationHelp({
   return (
     <Modal title="校园认证需要什么？" onClose={close}>
       <div className="stack">
-        <p>选择学校和校区，填写真实姓名与学号，提供 1–3 张校园证明，每张原图不超过 20 MB。证件有效期选填。</p>
+        <p>选择学校和校区，填写真实姓名与学号，提供 1–3 张校园证明，每张原图不超过 20 MB。证件到期日期选填。</p>
         <div className="banner">
           <strong>材料示意 · 虚构样例</strong>
           <p>示例大学 · 北校区</p>

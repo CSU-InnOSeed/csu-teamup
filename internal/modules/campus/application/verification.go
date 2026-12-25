@@ -78,7 +78,11 @@ func (s *Service) VerifySubmit(ctx context.Context, user shared.ID, in Verificat
 		if err != nil {
 			return err
 		}
-		v.ReviewBy = shared.Now().AddDate(0, 0, p.ReviewTimeoutDays)
+		now := shared.Now()
+		if err := v.CheckCardExpiry(now); err != nil {
+			return err
+		}
+		v.ReviewBy = now.AddDate(0, 0, p.ReviewTimeoutDays)
 		v.ValidityMonths = p.VerificationMonths
 		if err := tx.Create(&v).Error; err != nil {
 			return err
@@ -165,12 +169,31 @@ func (s *Service) MyVerification(ctx context.Context, user shared.ID) (map[strin
 }
 
 type Decision struct {
-	Version    int        `json:"version"`
-	Reason     string     `json:"reason"`
-	ValidUntil *time.Time `json:"valid_until"`
+	Version                int        `json:"version"`
+	Reason                 string     `json:"reason"`
+	ValidUntil             *time.Time `json:"valid_until"`
+	CorrectedCardExpiresAt *time.Time `json:"corrected_card_expires_at"`
+	ClearCardExpiry        bool       `json:"clear_card_expiry"`
+}
+
+func cardExpiryLabel(expiry *time.Time) string {
+	if expiry == nil {
+		return "未填写"
+	}
+	return expiry.In(shared.Shanghai()).Format(time.DateOnly)
 }
 
 func (s *Service) DecideVerification(ctx context.Context, actor, id shared.ID, action string, d Decision) error {
+	correcting := d.CorrectedCardExpiresAt != nil || d.ClearCardExpiry
+	if correcting {
+		if action != "APPROVED" || (d.ClearCardExpiry && d.CorrectedCardExpiresAt != nil) {
+			return shared.Problem(422, "invalid_card_expiry_correction")
+		}
+		d.Reason = strings.TrimSpace(d.Reason)
+		if !shared.ValidLength(d.Reason, 1, 300) {
+			return shared.Problem(422, "card_expiry_reason_required")
+		}
+	}
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(storage.IdentityWriteLock).Error; err != nil {
 			return err
@@ -193,6 +216,7 @@ func (s *Service) DecideVerification(ctx context.Context, actor, id shared.ID, a
 		if err := v.CheckDecision(action, d.Version, t); err != nil {
 			return err
 		}
+		var correctionNote string
 		if action == "APPROVED" {
 			if status != "ACTIVE" {
 				return shared.ErrState
@@ -203,6 +227,15 @@ func (s *Service) DecideVerification(ctx context.Context, actor, id shared.ID, a
 			}
 			if err := s.checkSchoolChange(tx, v.UserID, v.SchoolID); err != nil {
 				return err
+			}
+			if correcting {
+				before, after := cardExpiryLabel(v.CardExpiresAt), cardExpiryLabel(d.CorrectedCardExpiresAt)
+				if before == after {
+					return shared.Problem(422, "unchanged_card_expiry")
+				}
+				correctionNote = "证件到期日期由 " + before + " 更正为 " + after + "。" + d.Reason
+				// Only an explicit clear may remove an existing card limit.
+				v.CardExpiresAt = d.CorrectedCardExpiresAt
 			}
 			until, err := v.ApprovalExpiry(t, d.ValidUntil)
 			if err != nil {
@@ -226,6 +259,12 @@ func (s *Service) DecideVerification(ctx context.Context, actor, id shared.ID, a
 			return shared.ErrInvalid
 		}
 		update := map[string]any{"status": action, "reason": d.Reason, "version": v.Version + 1, "decided_at": t}
+		if correcting {
+			update["card_expires_at"] = v.CardExpiresAt
+			if err := s.Governance.Audit(tx, actor, "verification_card_expiry_corrected", v.ID, correctionNote); err != nil {
+				return err
+			}
+		}
 		if action != "WITHDRAWN" {
 			update["reviewer_id"] = actor
 		}

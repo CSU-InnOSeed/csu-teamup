@@ -97,6 +97,7 @@ export type Profile = {
 }
 export type VerificationRequest = {
   id: string
+  card_expires_at?: string
   school_id: string
   campus_id: string
   status: string

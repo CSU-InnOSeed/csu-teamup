@@ -14,6 +14,7 @@ const messages: Record<string, string> = {
   verification_pending: '已有一份校园认证申请正在审核。请在「校园认证」中查看进度，如需修改，请先撤回申请。',
   student_number_unavailable: '该校的学号当前无法用于认证。请核对学校和学号，如信息无误，请联系管理员核实。',
   review_timed_out: '这份申请已超过审核期限，请刷新审核列表查看最新状态。',
+  verification_card_expired: '证件到期日期已过，请核对日期并使用有效证件。证件未注明到期日期时，请留空。',
   invalid_asset: '附件可能已过期或无法用于当前表单，请移除对应图片后重新上传。',
   image_too_large_after_processing: '图片处理后仍超过大小限制，请降低分辨率或压缩后重新上传。',
   image_too_large: '上传文件过大，请重新选择图片或裁去无关区域。',
