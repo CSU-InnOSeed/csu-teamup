@@ -116,6 +116,10 @@ func (s *Service) ListenReviewQQ(binding domain.QQBinding) {
 		status := "test_failed"
 		if errors.Is(err, domain.ErrQQPermission) {
 			status = "permission_denied"
+			var rejection domain.QQPermissionError
+			if errors.As(err, &rejection) {
+				status = fmt.Sprintf("qq_denied_%d", int(rejection))
+			}
 		}
 		if errors.Is(err, domain.ErrQQQuiet) {
 			status = "quiet"

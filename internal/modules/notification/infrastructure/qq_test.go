@@ -80,7 +80,11 @@ func TestQQActiveMessages(t *testing.T) {
 		t.Fatal("invalid group accepted")
 	}
 	for i, want := range []error{nil, errQQ, domain.ErrQQPermission, domain.ErrQQQuiet, domain.ErrQQUncertain, domain.ErrQQUncertain} {
-		if got := bot.Send(t.Context(), "group_A", "提醒"); !errors.Is(got, want) {
+		got := bot.Send(t.Context(), "group_A", "提醒")
+		if i == 2 && got != domain.QQPermissionError(40034105) {
+			t.Fatal("missing QQ permission reason", got)
+		}
+		if !errors.Is(got, want) {
 			t.Fatalf("message %d got %v want %v", i, got, want)
 		}
 	}

@@ -103,6 +103,12 @@ type ReviewMailSetting struct {
 	QQDelivery     string     `json:"qq_delivery,omitempty"`
 }
 
+// Keep only the allowlisted numeric rejection reason, never the response body.
+type QQPermissionError int
+
+func (QQPermissionError) Error() string { return ErrQQPermission.Error() }
+func (QQPermissionError) Unwrap() error { return ErrQQPermission }
+
 type QQBinding struct {
 	Version   int       `json:"version"`
 	Command   string    `json:"command"`

@@ -86,7 +86,7 @@ func (b *QQBot) request(ctx context.Context, path, token string, body any) (qqRe
 	}
 	switch out.Code {
 	case 40034101, 40034102, 40034105, 40054002, 40054003, 40054008:
-		return out, domain.ErrQQPermission
+		return out, domain.QQPermissionError(out.Code)
 	case 40034111:
 		return out, domain.ErrQQQuiet
 	case 40034120, 40034136, 40054005:
@@ -164,7 +164,9 @@ func (b *QQBot) WaitGroup(ctx context.Context, command string, ready func() erro
 	if err != nil {
 		return "", domain.ErrQQDial
 	}
-	defer conn.Close()
+	// ListenReviewQQ cancels this bounded context after the confirmation message.
+	// Keep the gateway session open through that send, not just until the match.
+	context.AfterFunc(ctx, func() { _ = conn.Close() })
 	return listenQQ(ctx, conn, token, command, ready)
 }
 
