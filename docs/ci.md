@@ -11,6 +11,8 @@
 
 同一仓库、同一 PR 或 `main` 的新一次 CI 会取消尚未完成的旧一次。单独推送标签不会重复触发。管理仓调用[主仓的可复用工作流](../.github/workflows/teamup-regression.yml)，保留两个仓库各自的检查结果。只有符合仓库规则的 PR 才会被 GitHub 强制要求检查通过，工作流本身不改变分支保护。
 
+镜像检查使用 `deploy/Dockerfile.prod`。为避免公共 ECR 对共享运行器限流，CI 通过构建参数从 Docker Hub 拉取相同版本的官方基础镜像，并使用 Go 官方模块代理。未指定参数时仍沿用原来的公共 ECR 和 Go 代理顺序。构建出的镜像仅保存在本次运行器内。
+
 ## 指定三个版本
 
 打开 [Actions → 麓伴三端配对验收](https://github.com/CSU-InnOSeed/csu-teamup/actions/workflows/teamup-regression.yml)，选择 **Run workflow**。建议从主仓 `main` 运行最新的验收逻辑，使用输入框选择被测业务代码。

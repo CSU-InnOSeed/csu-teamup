@@ -59,7 +59,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - run: docker build --file deploy/Dockerfile.prod --tag "lumate-api:test-$GITHUB_SHA" .
+      - name: 从 Docker Hub 获取官方基础镜像并构建 API
+        run: |
+          docker build --file deploy/Dockerfile.prod \
+            --build-arg DOCKER_LIBRARY=docker.io/library \
+            --build-arg GO_MODULE_PROXY=https://proxy.golang.org,direct \
+            --tag "lumate-api:test-$GITHUB_SHA" .
 
   regression:
     name: 双站验收
