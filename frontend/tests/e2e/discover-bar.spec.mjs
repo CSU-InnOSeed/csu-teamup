@@ -112,6 +112,10 @@ test('竞赛快捷筛选单行横滑，筛选按钮固定，选定时间自动�
   const client = await page.context().newCDPSession(page)
   const { x, y, width, height } = await row.boundingBox()
   const swipe = async (from, to) => {
+    // 触摸结束时可能已经到达边缘，但惯性滚动仍会干扰下一次滑动或缩放后的点击。
+    const settled = row.evaluate(el => new Promise(resolve => {
+      el.addEventListener('scrollend', () => resolve(), { once: true })
+    }))
     for (let i = 0; i <= 10; i++) {
       await client.send('Input.dispatchTouchEvent', {
         type: i ? 'touchMove' : 'touchStart',
@@ -119,6 +123,7 @@ test('竞赛快捷筛选单行横滑，筛选按钮固定，选定时间自动�
       })
     }
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await settled
   }
   await swipe(width - 40, 40)
   await expect.poll(visibleTime).toBe(true)

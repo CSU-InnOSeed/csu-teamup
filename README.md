@@ -115,6 +115,10 @@ docker run --rm -p 8080:8080 \
 
 ## 验证与交付
 
+向 `main` 提交 PR 时，[主仓 CI](.github/workflows/ci.yml) 并行检查 Go、学生端和 API 镜像构建。Go 与学生端通过后，使用独立管理端做快速联调。推送到 `main` 时执行一次完整回归。镜像仅在测试机上构建，不推送镜像或部署服务。
+
+要复核一组指定版本，请从 [Actions 的三端配对验收](https://github.com/CSU-InnOSeed/csu-teamup/actions/workflows/teamup-regression.yml) 手动运行。可以分别选定 Go、学生端和管理端的提交，运行摘要会列出实际使用的三个提交号。详见[验收范围和失败排查](docs/ci.md)。
+
 ```bash
 go test ./...
 go vet ./...

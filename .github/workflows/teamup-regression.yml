@@ -1,0 +1,215 @@
+name: 麓伴三端配对验收
+
+on:
+  workflow_call:
+    inputs:
+      backend_sha:
+        type: string
+      student_sha:
+        type: string
+      admin_sha:
+        type: string
+      suite:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      backend_sha:
+        description: Go API 的 40 位提交号，留空使用本次选择的主仓分支或标签
+        type: string
+      student_sha:
+        description: 学生端的主仓 40 位提交号，留空跟随 API
+        type: string
+      admin_sha:
+        description: 管理仓的 40 位提交号，留空使用管理仓 main
+        type: string
+      suite:
+        description: 验收范围
+        type: choice
+        options: [smoke, full, extended]
+        default: full
+  schedule:
+    # 北京时间每周一 03:17
+    - cron: '17 19 * * 0'
+
+permissions:
+  contents: read
+
+jobs:
+  pair:
+    name: API 联调与浏览器回归
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      SUITE: ${{ inputs.suite || 'extended' }}
+      STUDENT_ROOT: ${{ inputs.student_sha && 'student' || 'backend' }}
+      TEAMUP_E2E_POSTGRES: postgresql://teamup_test:isolated_ci@127.0.0.1:5432/postgres?sslmode=disable
+      TEAMUP_E2E_REDIS: redis://127.0.0.1:6379/15
+      VITE_STUDENT_URL: http://127.0.0.1:25931
+      VITE_ADMIN_URL: http://127.0.0.1:25932
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: teamup_test
+          POSTGRES_PASSWORD: isolated_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U teamup_test -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+
+    steps:
+      - name: 核对验收范围和完整提交号
+        id: plan
+        env:
+          BACKEND_SHA: ${{ inputs.backend_sha }}
+          STUDENT_SHA: ${{ inputs.student_sha }}
+          ADMIN_SHA: ${{ inputs.admin_sha }}
+        run: |
+          case "$SUITE" in
+            smoke|full|extended) ;;
+            *) echo "::error::未知验收范围"; exit 1 ;;
+          esac
+          for key in BACKEND_SHA STUDENT_SHA ADMIN_SHA; do
+            if [[ -n "${!key}" && ! "${!key}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::$key 必须是完整的小写 40 位提交号"
+              exit 1
+            fi
+          done
+          # 可复用工作流的 GITHUB_SHA 属于发起调用的仓库，PR 使用合并预览提交。
+          if [[ "$GITHUB_REPOSITORY" == CSU-InnOSeed/csu-teamup ]]; then
+            BACKEND_SHA=${BACKEND_SHA:-$GITHUB_SHA}
+          fi
+          echo "backend=${BACKEND_SHA:-main}" >> "$GITHUB_OUTPUT"
+          echo "admin=${ADMIN_SHA:-main}" >> "$GITHUB_OUTPUT"
+
+      - name: 获取 API 与默认学生端
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: CSU-InnOSeed/csu-teamup
+          ref: ${{ steps.plan.outputs.backend }}
+          path: backend
+          persist-credentials: false
+      - name: 获取单独指定的学生端
+        if: inputs.student_sha != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: CSU-InnOSeed/csu-teamup
+          ref: ${{ inputs.student_sha }}
+          path: student
+          persist-credentials: false
+      - name: 获取管理端
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: CSU-InnOSeed/csu-teamup-frontend
+          ref: ${{ steps.plan.outputs.admin }}
+          path: admin
+          persist-credentials: false
+      - name: 核实并记录三个组件的实际版本
+        env:
+          BACKEND_REF: ${{ steps.plan.outputs.backend }}
+          STUDENT_REF: ${{ inputs.student_sha || steps.plan.outputs.backend }}
+          ADMIN_REF: ${{ steps.plan.outputs.admin }}
+        run: |
+          revision() {
+            local actual
+            actual=$(git -C "$1" rev-parse --verify 'HEAD^{commit}') || return 1
+            if [[ ! "$actual" =~ ^[0-9a-f]{40}$ || ( "$2" != main && "$2" != "$actual" ) ]]; then
+              echo "::error::$1 提交与请求不一致" >&2
+              return 1
+            fi
+            echo "$actual"
+          }
+          backend=$(revision backend "$BACKEND_REF")
+          student=$(revision "$STUDENT_ROOT" "$STUDENT_REF")
+          admin=$(revision admin "$ADMIN_REF")
+          project="$GITHUB_SERVER_URL/CSU-InnOSeed/csu-teamup"
+          {
+            echo "## 三端配对 · $SUITE"
+            echo '| 组件 | 实际提交 |'
+            echo '| --- | --- |'
+            echo "| Go API | [$backend]($project/commit/$backend) |"
+            echo "| 学生端 | [$student]($project/commit/$student) |"
+            echo "| 管理端 | [$admin](${project}-frontend/commit/$admin) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            ${{ env.STUDENT_ROOT }}/frontend/package-lock.json
+            admin/package-lock.json
+
+      - name: Go 单元测试和静态检查
+        if: env.SUITE != 'smoke'
+        working-directory: backend
+        run: |
+          go test ./...
+          go vet ./...
+      - name: 学生与管理员 API、QQ 群提醒集成测试
+        working-directory: backend
+        run: |
+          config=$(mktemp)
+          report=$(mktemp)
+          trap 'rm -f -- "$config" "$report"' EXIT
+          printf 'postgres_dsn: "%s"\nredis_url: "%s"\n' "$TEAMUP_E2E_POSTGRES" "$TEAMUP_E2E_REDIS" > "$config"
+          go test ./internal/bootstrap -v -count=1 -timeout 300s \
+            -run '^(TestStudentAndAdminJourney|TestQQReview)$' \
+            -args "-teamup.test-config=$config" | tee "$report"
+          # go test 在过滤后没有用例或用例跳过时也可能返回成功。
+          for test in TestStudentAndAdminJourney TestQQReview; do
+            grep -Fq -- "--- PASS: $test (" "$report" || {
+              echo "::error::$test 未实际通过，请检查测试配置与版本"
+              exit 1
+            }
+          done
+      - name: 构建管理端
+        working-directory: admin
+        run: |
+          npm ci
+          npm run build
+      - name: 管理端检查与独立浏览器测试
+        if: env.SUITE != 'smoke'
+        working-directory: admin
+        run: |
+          npm run lint
+          npx --no-install playwright install --with-deps chromium
+          npm test
+      - name: 构建学生端
+        working-directory: ${{ env.STUDENT_ROOT }}/frontend
+        run: |
+          npm ci
+          npm run build
+          npx --no-install playwright install --with-deps chromium
+      - name: 学生端检查与单元测试
+        if: env.SUITE != 'smoke'
+        working-directory: ${{ env.STUDENT_ROOT }}/frontend
+        run: |
+          npm run lint
+          npm test
+      - name: 三端联合验收
+        working-directory: ${{ env.STUDENT_ROOT }}/frontend
+        env:
+          TEAMUP_BACKEND_DIR: ${{ github.workspace }}/backend
+          TEAMUP_ADMIN_DIR: ${{ github.workspace }}/admin
+          TEAMUP_E2E_SPLIT: '1'
+        run: |
+          case "$SUITE" in
+            smoke) npm run test:e2e -- 02-applications admin-review ;;
+            full) npm run test:e2e ;;
+            extended) npm run test:e2e:ci ;;
+          esac

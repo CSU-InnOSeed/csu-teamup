@@ -34,7 +34,7 @@ npm run test:e2e:ci
 
 `test:e2e:ci` 先按文件独立运行各模块和跨模块周报，再将整组测试连续执行两次。测试运行时使用同一个预览端口，单进程串行，失败即返回非零退出码，未配置自动重试。`npm run test:e2e` 只跑一次全量。可设置 `TEAMUP_E2E_SCREENS` 将关键步骤截图保存到独立目录，用于核对桌面和手机视口，建议与失败跟踪目录分开。测试数据为本地生成的虚拟账号和队伍。
 
-跨仓库验收工作流由[管理端仓库](https://github.com/CSU-InnOSeed/csu-teamup-frontend/actions/workflows/teamup-regression.yml)维护。选择管理端分支或标签并填写本仓库 40 位提交号 `backend_sha`。常规测试用同源 `/admin/` 透传独立后台。
+两个仓库共用[主仓的三端配对验收](../../../.github/workflows/teamup-regression.yml)。PR 自动运行 `npm run test:e2e -- 02-applications admin-review`，推送到 `main` 后执行一次全量。可从[主仓](https://github.com/CSU-InnOSeed/csu-teamup/actions/workflows/teamup-regression.yml)指定三个提交，或从[管理仓](https://github.com/CSU-InnOSeed/csu-teamup-frontend/actions/workflows/teamup-regression.yml)选择管理端版本并填写主仓提交。详见[跨仓验收说明](../../../docs/ci.md)。常规测试用同源 `/admin/` 透传独立后台。
 
 配对工作流还会验证两个独立端口上的旧审核链接、登录、刷新和返回学生站。本地复现时，先用 `VITE_STUDENT_URL=http://127.0.0.1:25931` 构建后台，再用 `VITE_ADMIN_URL=http://127.0.0.1:25932` 构建学生端。设置好上面的临时数据库和管理端路径后，执行以下命令。自定义端口时需同步调整两个构建地址。
 

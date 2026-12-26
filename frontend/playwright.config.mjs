@@ -10,6 +10,7 @@ process.env.TEAMUP_E2E_API = api
 process.env.TEAMUP_E2E_SITE = baseURL
 export default defineConfig({
   testDir: './tests/e2e',
+  forbidOnly: !!process.env.CI,
   globalSetup: './tests/e2e/setup.mjs',
   workers: 1,
   timeout: 90000,
