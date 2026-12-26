@@ -119,6 +119,8 @@ docker run --rm -p 8080:8080 \
 
 要复核一组指定版本，请从 [Actions 的三端配对验收](https://github.com/CSU-InnOSeed/csu-teamup/actions/workflows/teamup-regression.yml) 手动运行。可以分别选定 Go、学生端和管理端的提交，运行摘要会列出实际使用的三个提交号。详见[验收范围和失败排查](docs/ci.md)。
 
+正式更新请参考[生产环境发布](docs/production-deployment.md)。主仓统一提供计划、审批后预检、按组件发布、版本核验和回滚。日常推送和打标签不会部署。首次接入见[配置说明](docs/production-setup.md)，异常时先看[恢复手册](docs/production-recovery.md)。
+
 ```bash
 go test ./...
 go vet ./...

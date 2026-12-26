@@ -1,0 +1,25 @@
+name: 麓伴 · 生产环境回滚
+on:
+  workflow_dispatch:
+    inputs:
+      restore:
+        type: string
+        description: 从核验报告复制历史记录编号，例如 initial 或 r123456
+        required: true
+      scope:
+        type: choice
+        description: 仅恢复选中的组件，其他组件保留当前线上版本
+        options: [admin, student, api, "student+admin", "api+student", "api+admin", "api+student+admin"]
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rollback:
+    uses: ./.github/workflows/production-deploy.yml
+    with:
+      mode: rollback
+      restore: ${{ inputs.restore }}
+      scope: ${{ inputs.scope }}

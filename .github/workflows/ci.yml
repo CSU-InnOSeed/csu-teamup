@@ -14,6 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  release-tests:
+    name: 离线发布与故障恢复演练
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s deploy/production/tests -v
+
   go:
     name: Go 单测、静态检查与编译
     runs-on: ubuntu-24.04

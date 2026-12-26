@@ -1,0 +1,13 @@
+name: 麓伴 · 生产环境版本核验
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  status:
+    uses: ./.github/workflows/production-deploy.yml
+    with:
+      mode: status

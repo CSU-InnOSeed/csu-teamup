@@ -1,0 +1,163 @@
+name: 麓伴 · 生产环境发布
+run-name: "生产 · ${{ inputs.mode }} · ${{ github.actor }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: plan 只在 GitHub 验收，preflight 审批后核查，deploy 审批后更新
+        options: [plan, preflight, deploy]
+        default: plan
+        required: true
+      api:
+        type: string
+        description: 后端正式标签（如 v3.5.0），留空保留线上 API
+      student:
+        type: string
+        description: 学生端主仓正式标签，留空保留线上学生端
+      admin:
+        type: string
+        description: 管理仓正式标签，留空保留线上管理端
+      note:
+        type: string
+        description: 可公开的发布说明，勿填写服务器或用户信息
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      restore:
+        type: string
+      scope:
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    name: 固定三端版本并检查迁移
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      api: ${{ steps.plan.outputs.api }}
+      student: ${{ steps.plan.outputs.student }}
+      admin: ${{ steps.plan.outputs.admin }}
+      request: ${{ steps.plan.outputs.request }}
+      execute: ${{ steps.plan.outputs.execute }}
+    steps:
+      - name: 限定主仓 main 手动发起
+        env:
+          ENABLED: ${{ vars.LUMATE_PRODUCTION_ENABLED }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          test "$GITHUB_REPOSITORY" = CSU-InnOSeed/csu-teamup
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          if [[ "$MODE" != plan ]]; then
+            test "$GITHUB_RUN_ATTEMPT" = 1 || { echo '请重新发起并审批，已停止重跑'; exit 1; }
+            test "$ENABLED" = 'true' || { echo '生产接入尚未启用'; exit 1; }
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: backend
+          fetch-depth: 0
+          persist-credentials: false
+      - if: inputs.mode != 'status'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: CSU-InnOSeed/csu-teamup-frontend
+          ref: main
+          path: admin
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 离线发布及回退自检
+        run: python3 -B -m unittest discover -s backend/deploy/production/tests
+      - name: 解析标签并生成审批摘要
+        id: plan
+        env:
+          MODE: ${{ inputs.mode }}
+          API: ${{ inputs.api }}
+          STUDENT: ${{ inputs.student }}
+          ADMIN: ${{ inputs.admin }}
+          NOTE: ${{ inputs.note }}
+          RESTORE: ${{ inputs.restore }}
+          SCOPE: ${{ inputs.scope }}
+          INITIAL_VERSIONS: ${{ vars.LUMATE_INITIAL_VERSIONS }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B backend/deploy/production/plan.py
+
+  regression:
+    name: 精确组合全量验收
+    needs: prepare
+    if: inputs.mode != 'status'
+    uses: ./.github/workflows/teamup-regression.yml
+    with:
+      backend_sha: ${{ needs.prepare.outputs.api }}
+      student_sha: ${{ needs.prepare.outputs.student }}
+      admin_sha: ${{ needs.prepare.outputs.admin }}
+      use_current_tests: true
+      suite: full
+
+  image:
+    name: 指定 API 镜像构建验证
+    needs: prepare
+    if: inputs.mode != 'status'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.prepare.outputs.api }}
+          persist-credentials: false
+      - env:
+          API: ${{ needs.prepare.outputs.api }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$API"
+          docker build --file deploy/Dockerfile.prod \
+            --build-arg DOCKER_LIBRARY=docker.io/library \
+            --build-arg GO_MODULE_PROXY=https://proxy.golang.org,direct \
+            --tag "lumate-api:test-$API" .
+
+  production:
+    name: "人工审批 · ${{ inputs.mode }} · r${{ github.run_id }}"
+    needs: [prepare, regression, image]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.prepare.result == 'success' && needs.prepare.outputs.execute == 'true' &&
+      ((inputs.mode == 'status' && needs.regression.result == 'skipped' && needs.image.result == 'skipped') ||
+      (inputs.mode != 'status' && inputs.mode != 'plan' &&
+      needs.regression.result == 'success' && needs.image.result == 'success')) }}
+    environment: production
+    concurrency:
+      group: lumate-production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: 只读取发起工作流时主仓的控制脚本
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: deploy/production
+          persist-credentials: false
+      - name: 确认审批人并通过受限通道提交固定请求
+        env:
+          REQUEST: ${{ needs.prepare.outputs.request }}
+          REVIEWER_ID: ${{ vars.LUMATE_REVIEWER_ID }}
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: python3 -B deploy/production/deliver.py
+      - name: 保存可公开的核验记录
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lumate-verified
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 90

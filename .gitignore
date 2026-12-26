@@ -5,6 +5,7 @@
 /.env
 /teamup
 /design
+/deploy/production/**/__pycache__/
 
 /.*
 !/.github/

@@ -9,6 +9,10 @@ on:
         type: string
       admin_sha:
         type: string
+      use_current_tests:
+        description: 发布旧版学生端时，仅在应用和依赖完全相同时使用已修正的浏览器测试
+        type: boolean
+        default: false
       suite:
         type: string
         required: true
@@ -201,6 +205,30 @@ jobs:
         run: |
           npm run lint
           npm test
+      - name: 获取发布控制版本的测试
+        if: inputs.use_current_tests && inputs.student_sha != github.sha
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: CSU-InnOSeed/csu-teamup
+          ref: ${{ github.sha }}
+          path: tested
+          persist-credentials: false
+      - name: 对照源码及锁文件，仅在完全相同时复用修正后的端到端测试
+        if: inputs.use_current_tests && inputs.student_sha != github.sha
+        run: |
+          test "$GITHUB_REPOSITORY" = CSU-InnOSeed/csu-teamup
+          manifest() {
+            git -C "$1" ls-files -s -z -- frontend ':!frontend/playwright.config.mjs' ':!frontend/tests/e2e/**'
+          }
+          manifest "$STUDENT_ROOT" > "$RUNNER_TEMP/selected"
+          manifest tested > "$RUNNER_TEMP/current"
+          if cmp -s "$RUNNER_TEMP/selected" "$RUNNER_TEMP/current"; then
+            cp -R tested/frontend/tests/e2e/. "$STUDENT_ROOT/frontend/tests/e2e/"
+            cp tested/frontend/playwright.config.mjs "$STUDENT_ROOT/frontend/"
+            echo "学生端应用、构建配置和锁文件完全相同，端到端测试来自 $GITHUB_SHA。" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "学生端存在应用差异，使用所选版本自带的端到端测试。" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: 三端联合验收
         working-directory: ${{ env.STUDENT_ROOT }}/frontend
         env:
